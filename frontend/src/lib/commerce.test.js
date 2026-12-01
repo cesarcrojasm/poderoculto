@@ -41,6 +41,50 @@ describe('commerce helpers', () => {
     expect(readCart({ getItem: () => 'null' })).toEqual([])
   })
 
+  it('sums repeated accessory instances and includes all selected names in the order message', () => {
+    const charms = [{ id: 'heart', price: 1000 }]
+    const metals = [{ id: 'silver', price: 250 }]
+    const configuration = {
+      stones: [{ stoneId: 'stone', name: 'Piedra' }],
+      charms: [{ id: 'heart', name: 'Corazón' }, { id: 'heart', name: 'Corazón' }],
+      metals: [{ id: 'silver', name: 'Plata' }, { id: 'silver', name: 'Plata' }],
+    }
+    expect(braceletPrice(configuration, { basePrice: 10000 }, [{ id: 'stone', price: 500 }], metals, charms)).toBe(13000)
+
+    const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 13000, quantity: 1, configuration }], 13000)
+    expect(message).toContain('dijes: Corazón, Corazón')
+    expect(message).toContain('bolas metálicas: Plata, Plata')
+
+    const singleMessage = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 10000, quantity: 1, configuration: {
+      stones: [], charms: [{ id: 'heart', name: 'Corazón' }], metals: [{ id: 'silver', name: 'Plata' }],
+    } }], 10000)
+    expect(singleMessage).toContain('dije Corazón')
+    expect(singleMessage).toContain('bola Plata')
+    expect(singleMessage).not.toContain('dijes: Corazón')
+    expect(singleMessage).not.toContain('bolas metálicas: Plata')
+  })
+
+  it('does not charge for unknown charm or metal catalog entries', () => {
+    expect(braceletPrice({ stones: [], charms: [{ id: 'missing-charm' }], metals: [{ id: 'missing-metal' }] }, { basePrice: 10000 }, [], [], [])).toBe(10000)
+  })
+
+  it('uses legacy singular accessory fields when arrays are absent', () => {
+    const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 28000, quantity: 1, configuration: {
+      stones: [], weave: 'Trenzado', thread: 'Rojo', charm: 'heart', charmName: 'Corazón', metal: 'silver', metalName: 'Plata',
+    } }], 28000)
+    expect(message).toContain('dije Corazón')
+    expect(message).toContain('bola Plata')
+    expect(braceletPrice({ stones: [], charm: 'heart', metal: 'silver' }, { basePrice: 10000 }, [], [{ id: 'silver', price: 3000 }], [{ id: 'heart', price: 15000 }])).toBe(28000)
+  })
+
+  it('treats explicit empty accessory arrays as authoritative over legacy fields', () => {
+    const configuration = { stones: [], charms: [], metals: [], charm: 'heart', charmName: 'Corazón', metal: 'silver', metalName: 'Plata' }
+    expect(braceletPrice(configuration, { basePrice: 10000 }, [], [{ id: 'silver', price: 3000 }], [{ id: 'heart', price: 15000 }])).toBe(10000)
+    const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 10000, quantity: 1, configuration }], 10000)
+    expect(message).not.toContain('Corazón')
+    expect(message).not.toContain('Plata')
+  })
+
   it('provides all eleven priced products and image fallbacks', () => {
     expect(PRODUCTS).toHaveLength(11)
     expect(PRODUCTS.every((product) => product.price > 0 && product.images.length > 0)).toBe(true)

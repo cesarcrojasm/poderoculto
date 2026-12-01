@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { BRACELET_POSITION_GAP } from '../lib/braceletLayout'
 import './bracelet-preview.css'
 
 const TRACK_START = 48
@@ -9,7 +10,7 @@ const trackPoint = (position) => {
   return { x: TRACK_START + (TRACK_END - TRACK_START) * t, y: 171 + 37 * (1 - ((2 * t) - 1) ** 2) }
 }
 
-export default function BraceletPreview({ stones, thread, charm, metal, onMove, onSelect, svgRef: externalSvgRef }) {
+export default function BraceletPreview({ stones = [], thread, charm, metal, charms, metals, onMove, onSelect, svgRef: externalSvgRef }) {
   const internalSvgRef = useRef(null)
   const svgRef = externalSvgRef || internalSvgRef
   const dragRef = useRef(null)
@@ -17,10 +18,12 @@ export default function BraceletPreview({ stones, thread, charm, metal, onMove, 
   const suppressClick = useRef(false)
   const [draggingKey, setDraggingKey] = useState(null)
   const [selectedKey, setSelectedKey] = useState(null)
+  const charmItems = Array.isArray(charms) ? charms : charm ? [charm] : []
+  const metalItems = Array.isArray(metals) ? metals : metal ? [metal] : []
   const positionedElements = [
     ...stones.map((stone) => ({ key: stone.instanceId, kind: 'stone', item: stone })),
-    ...(charm ? [{ key: 'charm', kind: 'charm', item: charm }] : []),
-    ...(metal ? [{ key: 'metal', kind: 'metal', item: metal }] : []),
+    ...charmItems.map((item, index) => ({ key: item.instanceId || `charm-${index}`, kind: 'charm', item, instanceNumber: index + 1 })),
+    ...metalItems.map((item, index) => ({ key: item.instanceId || `metal-${index}`, kind: 'metal', item, instanceNumber: index + 1 })),
   ].sort((a, b) => a.item.position - b.item.position || a.key.localeCompare(b.key))
   const moveToPointer = (event) => {
     if (!dragRef.current || !svgRef.current || !Number.isFinite(event.clientX)) return
@@ -64,7 +67,8 @@ export default function BraceletPreview({ stones, thread, charm, metal, onMove, 
   const onKeyDown = (event, element) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
-      onMove(element.key, clamp(element.item.position + (event.key === 'ArrowRight' ? 0.02 : -0.02)))
+      const step = BRACELET_POSITION_GAP + 0.02
+      onMove(element.key, clamp(element.item.position + (event.key === 'ArrowRight' ? step : -step)))
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
       onSelect(element.key, element.kind, true)
@@ -74,7 +78,7 @@ export default function BraceletPreview({ stones, thread, charm, metal, onMove, 
     }
   }
   return <div className="bracelet-preview" aria-label="Vista previa de tu manilla">
-    <svg ref={svgRef} viewBox="0 0 360 270" role="group" aria-label={`Manilla con ${stones.length} piedras`} onPointerMove={moveToPointer} onPointerUp={endDrag} onPointerCancel={cancelDrag}>
+    <svg ref={svgRef} viewBox="0 0 360 270" role="group" aria-label={`Manilla con ${stones.length} ${stones.length === 1 ? 'piedra' : 'piedras'}${charmItems.length ? `, ${charmItems.length} ${charmItems.length === 1 ? 'dije' : 'dijes'}` : ''}${metalItems.length ? `, ${metalItems.length} ${metalItems.length === 1 ? 'bola metálica' : 'bolas metálicas'}` : ''}`} onPointerMove={moveToPointer} onPointerUp={endDrag} onPointerCancel={cancelDrag}>
       <defs>
         <linearGradient id="cord" x1="0" y1="0" x2="1" y2="0"><stop stopColor={thread} /><stop offset=".5" stopColor="#806744" stopOpacity=".45" /><stop offset="1" stopColor={thread} /></linearGradient>
         <radialGradient id="gem"><stop offset="0" stopColor="#fff" stopOpacity=".8" /><stop offset=".48" stopColor="#fff" stopOpacity=".12" /><stop offset="1" stopColor="#33251e" stopOpacity=".22" /></radialGradient>
@@ -89,12 +93,12 @@ export default function BraceletPreview({ stones, thread, charm, metal, onMove, 
       {positionedElements.map((element) => {
         const { x, y } = trackPoint(element.item.position)
         const siblings = positionedElements.filter((candidate) => candidate.item.position === element.item.position)
-        const overlapOffset = siblings.length > 1 ? (siblings.indexOf(element) - (siblings.length - 1) / 2) * 9 : 0
+        const overlapOffset = siblings.length > 1 ? (siblings.indexOf(element) - (siblings.length - 1) / 2) * 6.5 : 0
         const selected = selectedKey === element.key
         const draggableProps = {
           tabIndex: 0,
           role: 'button',
-          'aria-label': element.kind === 'stone' ? `Piedra ${stones.findIndex((stone) => stone.instanceId === element.item.instanceId) + 1}: ${element.item.name || 'piedra'}, mover o editar` : element.kind === 'charm' ? `Dije ${element.item.name}, mover o quitar` : `Bola metálica ${element.item.name}, mover o quitar`,
+          'aria-label': element.kind === 'stone' ? `Piedra ${stones.findIndex((stone) => stone.instanceId === element.item.instanceId) + 1}: ${element.item.name || 'piedra'}, mover o editar` : element.kind === 'charm' ? `Dije ${element.instanceNumber}: ${element.item.name || 'dije'}, mover o quitar` : `Bola metálica ${element.instanceNumber}: ${element.item.name || 'bola metálica'}, mover o quitar`,
           className: `preview-element preview-${element.kind}${draggingKey === element.key ? ' is-dragging' : ''}${selected ? ' is-selected' : ''}`,
           onPointerDown: (event) => startDrag(event, element.key),
           onKeyDown: (event) => onKeyDown(event, element),
@@ -111,6 +115,6 @@ export default function BraceletPreview({ stones, thread, charm, metal, onMove, 
         </g>
       })}
     </svg>
-    {!stones.length && !charm && !metal && <p className="preview-note">Tus piedras aparecerán aquí</p>}
+    {!stones.length && !charmItems.length && !metalItems.length && <p className="preview-note">Tus piedras aparecerán aquí</p>}
   </div>
 }

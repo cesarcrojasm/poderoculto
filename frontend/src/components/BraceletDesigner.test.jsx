@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BraceletDesigner from './BraceletDesigner'
+import { loadDesignerOptions } from '../lib/supabase'
 import { makeOrderMessage } from '../lib/commerce'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
 
@@ -9,7 +10,7 @@ vi.mock('../lib/shareDesign', () => ({ createDesignPng: vi.fn(), downloadDesignP
 vi.mock('../lib/supabase', () => ({ loadDesignerOptions: vi.fn().mockResolvedValue(null) }))
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-beforeEach(() => { createDesignPng.mockReset(); downloadDesignPng.mockReset() })
+beforeEach(() => { createDesignPng.mockReset(); downloadDesignPng.mockReset(); loadDesignerOptions.mockReset().mockResolvedValue(null) })
 
 describe('bracelet designer', () => {
   it('adds centered stones, charm, and metal and calculates the configured price', async () => {
@@ -20,23 +21,27 @@ describe('bracelet designer', () => {
     await user.click(stoneButton)
     await user.click(stoneButton)
     await user.click(stoneButton)
-    await user.selectOptions(screen.getByLabelText('Dije'), 'corazon')
-    await user.selectOptions(screen.getByLabelText('Bola metálica'), 'plata')
-    const previewImages = [...screen.getByRole('group', { name: 'Manilla con 3 piedras' }).querySelectorAll('image')].map((image) => image.getAttribute('href'))
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    const preview = screen.getByRole('group', { name: /Manilla con 3 piedras, 1 dije, 1 bola metálica/ })
+    const previewImages = [...preview.querySelectorAll('image')].map((image) => image.getAttribute('href'))
+    expect(screen.getByRole('button', { name: /Agregar dije Corazón por.*10\.000/ })).toBeInTheDocument()
+    expect(document.querySelector('.price-pill')).toHaveAttribute('aria-live', 'polite')
     expect(previewImages).toContain('/personalizacion/dijes/corazon.svg')
     expect(previewImages).toContain('/personalizacion/bolas/plata.svg')
-    const metalBead = screen.getByRole('button', { name: /bola metálica plata/i })
+    const metalBead = screen.getByRole('button', { name: /bola metálica 1: plata/i })
     expect(metalBead.querySelector('circle[fill="#eee7d8"]')).not.toBeInTheDocument()
     expect(metalBead.querySelector('circle[fill="transparent"]')).toBeInTheDocument()
     expect(screen.getByText(/39\.500/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Dije')).toHaveDisplayValue('Corazón · +$ 10.000')
     expect(screen.queryByText('· incluido')).not.toBeInTheDocument()
     expect(screen.getByText(/Haz tu propia edición limitada: una sola unidad, hecha exactamente como la soñaste\./)).toBeInTheDocument()
+    expect(screen.getByText(/flechas izquierda\/derecha.*Enter o espacio.*Suprimir o Retroceso/)).toBeInTheDocument()
     expect(screen.queryByText(/La base incluye el tejido y el dije/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({
       stones: expect.arrayContaining([expect.objectContaining({ name: 'Howlita', position: 0.5 })]),
-      charm: 'corazon', charmPosition: 0.5, metal: 'plata', metalPosition: 0.5,
+      charms: [expect.objectContaining({ id: 'corazon', position: 0.5, name: 'Corazón', image: '/personalizacion/dijes/corazon.svg' })],
+      metals: [expect.objectContaining({ id: 'plata', position: 0.5, name: 'Plata', image: '/personalizacion/bolas/plata.svg' })],
     }), 39500)
     expect(onAdd.mock.calls[0][0].stones).toHaveLength(3)
     expect(onAdd.mock.calls[0][0].stones.every((stone) => stone.position === 0.5)).toBe(true)
@@ -64,7 +69,7 @@ describe('bracelet designer', () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /howlita/i }))
-    const svg = screen.getByRole('group', { name: 'Manilla con 1 piedras' })
+    const svg = screen.getByRole('group', { name: /Manilla con 1 piedra/ })
     vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
     const stone = screen.getByRole('button', { name: /piedra 1: howlita/i })
     fireEvent(stone, new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 208 }))
@@ -73,21 +78,24 @@ describe('bracelet designer', () => {
     expect(screen.getByRole('button', { name: 'Quitar piedra' })).toBeInTheDocument()
   })
 
-  it('removes charms and metal beads from the preview while retaining their selectors', async () => {
+  it('removes each accessory instance independently while retaining its picker', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
-    const charmSelect = screen.getByLabelText('Dije')
-    const metalSelect = screen.getByLabelText('Bola metálica')
-    await user.selectOptions(charmSelect, 'corazon')
-    await user.selectOptions(metalSelect, 'plata')
-    await user.click(screen.getByRole('button', { name: /dije corazón, mover o quitar/i }))
+    const charmPicker = screen.getByRole('button', { name: /Agregar dije Corazón/ })
+    const metalPicker = screen.getByRole('button', { name: /Agregar bola metálica Plata/ })
+    await user.click(charmPicker)
+    await user.click(charmPicker)
+    await user.click(metalPicker)
+    await user.click(screen.getByRole('button', { name: /dije 2: corazón, mover o quitar/i }))
     expect(screen.getByRole('group', { name: 'Editar dije seleccionado' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Quitar dije' }))
-    expect(charmSelect).toHaveValue('')
-    await user.click(screen.getByRole('button', { name: /bola metálica plata, mover o quitar/i }))
+    expect(screen.getAllByRole('button', { name: /dije \d: corazón, mover o quitar/i })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /bola metálica 1: plata, mover o quitar/i }))
     expect(screen.getByRole('group', { name: 'Editar bola metálica seleccionada' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Quitar bola metálica' }))
-    expect(metalSelect).toHaveValue('')
+    expect(screen.queryByRole('button', { name: /bola metálica \d: plata, mover o quitar/i })).not.toBeInTheDocument()
+    expect(charmPicker).toBeInTheDocument()
+    expect(metalPicker).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /compartir mi diseño/i })).toBeInTheDocument()
   })
 
@@ -98,10 +106,10 @@ describe('bracelet designer', () => {
     await user.click(screen.getByRole('button', { name: /howlita/i }))
     await user.click(screen.getByRole('button', { name: /amatista/i }))
     await user.click(screen.getByRole('button', { name: /cuarzo rosa/i }))
-    const svg = screen.getByRole('group', { name: 'Manilla con 3 piedras' })
+    const svg = screen.getByRole('group', { name: /Manilla con 3 piedras/ })
     vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
     fireEvent(screen.getByRole('button', { name: /piedra 3: cuarzo rosa/i }), new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 208 }))
-    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 60, clientY: 208 }))
+    for (let clientX = 170; clientX >= 60; clientX -= 10) fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX, clientY: 208 }))
     fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 60, clientY: 208 }))
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     const design = onAdd.mock.calls[0][0]
@@ -150,5 +158,115 @@ describe('bracelet designer', () => {
     expect(downloadDesignPng).toHaveBeenCalledWith(image)
     expect(open).toHaveBeenCalledWith(expect.stringContaining('wa.me/573214411674'), '_blank', 'noopener,noreferrer')
     expect(await screen.findByRole('status')).toHaveTextContent(/adjunta la imagen/i)
+  })
+
+  it('adds repeated charms and metal beads as distinct center instances and preserves their details', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(<BraceletDesigner onAdd={onAdd} />)
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    await user.click(screen.getByRole('button', { name: /amatista/i }))
+    await user.click(screen.getByRole('button', { name: /cuarzo rosa/i }))
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+
+    const design = onAdd.mock.calls[0][0]
+    expect(design.charms).toHaveLength(2)
+    expect(design.metals).toHaveLength(2)
+    expect(new Set(design.charms.map((item) => item.instanceId)).size).toBe(2)
+    expect(new Set(design.metals.map((item) => item.instanceId)).size).toBe(2)
+    expect(design.charms.every((item) => item.name === 'Corazón' && item.image && item.position === 0.5)).toBe(true)
+    expect(design.metals.every((item) => item.name === 'Plata' && item.image && item.position === 0.5)).toBe(true)
+    expect(screen.getAllByRole('button', { name: /dije \d: corazón, mover o quitar/i })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /bola metálica \d: plata, mover o quitar/i })).toHaveLength(2)
+  })
+
+  it('moves accessory instances on the shared track by pointer', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(<BraceletDesigner onAdd={onAdd} />)
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    await user.click(screen.getByRole('button', { name: /amatista/i }))
+    await user.click(screen.getByRole('button', { name: /cuarzo rosa/i }))
+    const svg = screen.getByRole('group', { name: /Manilla con 3 piedras/ })
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const charm = screen.getByRole('button', { name: /dije 1: corazón, mover o quitar/i })
+    fireEvent(charm, new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 208 }))
+    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 300, clientY: 208 }))
+    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 300, clientY: 208 }))
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+    expect(onAdd.mock.calls[0][0].charms[0].position).toBeGreaterThan(0.5)
+  })
+
+  it('keeps the stone minimum and maximum independent of accessory selections', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    const addDesign = screen.getByRole('button', { name: /agrega 3 piedras más/i })
+    expect(addDesign).toBeDisabled()
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 10; index += 1) await user.click(stoneButton)
+    expect(addDesign).toBeEnabled()
+    expect(stoneButton).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: /piedra \d+: howlita/i })).toHaveLength(10)
+  })
+
+  it('moves an accessory across neighboring pieces and removes it with the keyboard', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(<BraceletDesigner onAdd={onAdd} />)
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    await user.click(stoneButton)
+    await user.click(stoneButton)
+    await user.click(stoneButton)
+
+    const charm = screen.getByRole('button', { name: /dije 1: corazón, mover o quitar/i })
+    charm.focus()
+    await user.keyboard('{ARROWRIGHT}')
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+    expect(onAdd.mock.calls[0][0].charms.find((item) => item.instanceId === 'charm-1').position).toBeGreaterThan(0.5)
+
+    screen.getByRole('button', { name: /dije 1: corazón, mover o quitar/i }).focus()
+    await user.keyboard('{DELETE}')
+    expect(screen.queryByRole('button', { name: /dije \d: corazón, mover o quitar/i })).not.toBeInTheDocument()
+  })
+
+  it('reports an impossible configured stone minimum above the track capacity', async () => {
+    loadDesignerOptions.mockResolvedValueOnce({
+      config: { basePrice: 18000, minStones: 15, maxStones: 15 },
+      stones: [], threads: [{ name: 'Rojo', color: '#9b2928' }], weaves: ['Macramé clásico'], charms: [], metals: [],
+    })
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/mínimo de 15 piedras supera el límite de 14/i)
+    expect(screen.getByRole('button', { name: /revisar configuración de piedras/i })).toBeDisabled()
+  })
+
+  it('blocks all new center pieces at 14 and announces the capacity accessibly', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 10; index += 1) await user.click(stoneButton)
+    for (let index = 0; index < 2; index += 1) {
+      await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+      await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    }
+    expect(screen.getByRole('status')).toHaveTextContent(/máximo de 14 piezas/i)
+    expect(screen.getByText(/centro 14\/14/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Agregar dije Corazón/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Agregar bola metálica Plata/ })).toBeDisabled()
+    expect(stoneButton).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: /piedra \d+: howlita/i })).toHaveLength(10)
+    const preview = screen.getByRole('group', { name: /10 piedras, 2 dijes, 2 bolas metálicas/ })
+    const images = [...preview.querySelectorAll('image')]
+    expect(images).toHaveLength(14)
+    expect(images.every((image) => Number(image.getAttribute('y')) >= 0 && Number(image.getAttribute('y')) + Number(image.getAttribute('height')) <= 270)).toBe(true)
   })
 })

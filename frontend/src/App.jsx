@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, PRODUCTS } from './data/catalog'
-import { cartTotal, formatPrice, makeOrderMessage, readCart, whatsappUrl } from './lib/commerce'
+import { cartTotal, formatPrice, getConfigurationAccessories, makeOrderMessage, readCart, whatsappUrl } from './lib/commerce'
 import { hasSupabase, loadCategories, loadProducts } from './lib/supabase'
 import Brand from './components/Brand'
 import ProductCard from './components/ProductCard'
@@ -10,6 +10,15 @@ const Admin = lazy(() => import('./components/Admin'))
 const WHATSAPP = import.meta.env.VITE_WHATSAPP_NUMBER || '573214411674'
 const COLOMBIA_PRODUCTS = PRODUCTS.filter((product) => product.id.startsWith('colombia-'))
 const categoryFromUrl = () => new URLSearchParams(window.location.search).get('categoria') || ''
+
+function customAccessorySummary(configuration) {
+  const charms = getConfigurationAccessories(configuration, 'charm').map((item) => item.name || item.id).filter(Boolean)
+  const metals = getConfigurationAccessories(configuration, 'metal').map((item) => item.name || item.id).filter(Boolean)
+  return [
+    charms.length === 1 ? `dije ${charms[0]}` : charms.length ? `dijes ${charms.join(', ')}` : '',
+    metals.length === 1 ? `bola metálica ${metals[0]}` : metals.length ? `bolas metálicas ${metals.join(', ')}` : '',
+  ].filter(Boolean).join(' · ')
+}
 
 function CartDrawer({ items, setItems, onClose }) {
   const [status, setStatus] = useState('')
@@ -27,7 +36,7 @@ function CartDrawer({ items, setItems, onClose }) {
     {!items.length ? <div className="empty-cart"><span>✧</span><p>{status || 'Aún no hay piezas en tu carrito.'}</p><button className="button button-dark" onClick={onClose}>Seguir explorando</button></div> : <>
       <ul className="cart-items">{items.map((item) => <li key={item.cartId} className="cart-item">
         <div className="cart-thumb">{item.type === 'custom' ? <span>✧</span> : <img src={item.image} alt="" />}</div>
-        <div className="cart-item-copy"><strong>{item.name}</strong>{item.type === 'custom' && <small>{item.configuration.stones.length} piedras · {item.configuration.thread} · {item.configuration.weave}{item.configuration.charmName ? ` · dije ${item.configuration.charmName}` : ''}{item.configuration.metalName ? ` · bola metálica ${item.configuration.metalName}` : ''}</small>}<span>{formatPrice(item.price)}</span>
+        <div className="cart-item-copy"><strong>{item.name}</strong>{item.type === 'custom' && <small>{(item.configuration.stones || []).length} piedras · {item.configuration.thread} · {item.configuration.weave}{customAccessorySummary(item.configuration) ? ` · ${customAccessorySummary(item.configuration)}` : ''}</small>}<span>{formatPrice(item.price)}</span>
           {item.type !== 'custom' && <div className="quantity-control"><button aria-label={`Reducir ${item.name}`} onClick={() => updateQuantity(item.cartId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button aria-label={`Aumentar ${item.name}`} onClick={() => updateQuantity(item.cartId, item.quantity + 1)}>＋</button></div>}
         </div><button className="remove-item" aria-label={`Quitar ${item.name}`} onClick={() => removeItem(item.cartId)}>Quitar</button>
       </li>)}</ul>

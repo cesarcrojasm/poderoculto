@@ -2,13 +2,34 @@ export function formatPrice(value) {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(value) || 0)
 }
 
+export function getConfigurationAccessories(configuration, kind) {
+  const isCharm = kind === 'charm'
+  const items = configuration?.[isCharm ? 'charms' : 'metals']
+  if (Array.isArray(items)) return items
+
+  const id = configuration?.[isCharm ? 'charm' : 'metal'] || configuration?.[isCharm ? 'charmId' : 'metalId']
+  if (!id) return []
+  return [{
+    id,
+    name: configuration?.[isCharm ? 'charmName' : 'metalName'] || id,
+    image: configuration?.[isCharm ? 'charmImage' : 'metalImage'] || '',
+    position: configuration?.[isCharm ? 'charmPosition' : 'metalPosition'] ?? 0.5,
+  }]
+}
+
 export function braceletPrice(configuration, config, stones, metals, charms = []) {
-  const stonePrices = configuration.stones.reduce((sum, stone) => {
+  const stonePrices = (configuration.stones || []).reduce((sum, stone) => {
     const catalogStone = stones.find((item) => item.id === stone.stoneId)
     return sum + (catalogStone?.price || 0)
   }, 0)
-  const metalPrice = metals.find((item) => item.id === configuration.metalId)?.price || 0
-  const charmPrice = charms.find((item) => item.id === configuration.charmId)?.price || 0
+  const metalPrice = getConfigurationAccessories(configuration, 'metal').reduce((sum, selection) => {
+    const catalogMetal = metals.find((item) => item.id === (selection.id || selection.metalId))
+    return sum + (catalogMetal?.price || 0)
+  }, 0)
+  const charmPrice = getConfigurationAccessories(configuration, 'charm').reduce((sum, selection) => {
+    const catalogCharm = charms.find((item) => item.id === (selection.id || selection.charmId))
+    return sum + (catalogCharm?.price || 0)
+  }, 0)
   return config.basePrice + stonePrices + metalPrice + charmPrice
 }
 
@@ -19,8 +40,12 @@ export function cartTotal(items) {
 export function makeOrderMessage(items, total) {
   const details = items.map((item, index) => {
     if (item.type === 'custom') {
-      const names = item.configuration.stones.map((stone) => stone.name).join(', ')
-      const options = [item.configuration.weave, `hilo ${item.configuration.thread}`, names && `piedras: ${names}`, item.configuration.charm && `dije ${item.configuration.charmName || item.configuration.charm}`, item.configuration.metal && `bola ${item.configuration.metalName || item.configuration.metal}`].filter(Boolean).join(' · ')
+      const names = (item.configuration.stones || []).map((stone) => stone.name).join(', ')
+      const charms = getConfigurationAccessories(item.configuration, 'charm').map((selection) => selection.name || selection.id).filter(Boolean)
+      const metals = getConfigurationAccessories(item.configuration, 'metal').map((selection) => selection.name || selection.id).filter(Boolean)
+      const charmDetail = charms.length > 1 ? `dijes: ${charms.join(', ')}` : charms.length ? `dije ${charms[0]}` : ''
+      const metalDetail = metals.length > 1 ? `bolas metálicas: ${metals.join(', ')}` : metals.length ? `bola ${metals[0]}` : ''
+      const options = [item.configuration.weave, `hilo ${item.configuration.thread}`, names && `piedras: ${names}`, charmDetail, metalDetail].filter(Boolean).join(' · ')
       return `${index + 1}. ${item.name} × ${item.quantity} — ${formatPrice(item.price * item.quantity)}\n   ${options}`
     }
     return `${index + 1}. ${item.name} × ${item.quantity} — ${formatPrice(item.price * item.quantity)}`

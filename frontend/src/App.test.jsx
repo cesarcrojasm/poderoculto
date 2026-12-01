@@ -58,18 +58,37 @@ describe('storefront flow', () => {
     })
   })
 
-  it('shows selected charm and metal in the custom bracelet cart summary', async () => {
+  it('shows every selected charm and metal bead in the custom bracelet cart summary', async () => {
     const user = userEvent.setup()
     render(<App />)
     const stoneButton = await screen.findByRole('button', { name: /howlita/i })
     await user.click(stoneButton)
     await user.click(stoneButton)
     await user.click(stoneButton)
-    await user.selectOptions(screen.getByLabelText('Dije'), 'corazon')
-    await user.selectOptions(screen.getByLabelText('Bola metálica'), 'plata')
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     const cart = screen.getByRole('dialog', { name: 'Carrito' })
+    expect(within(cart).getByText(/dijes Corazón, Corazón · bolas metálicas Plata, Plata/)).toBeInTheDocument()
+  })
+
+  it('displays and sends previously saved singular accessory fields', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('poder-oculto-cart', JSON.stringify([{
+      cartId: 'legacy-custom', type: 'custom', name: 'Manilla personalizada', price: 28000, quantity: 1,
+      configuration: { stones: [], thread: 'Rojo', weave: 'Trenzado', charm: 'corazon', charmName: 'Corazón', metal: 'plata', metalName: 'Plata' },
+    }]))
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /abrir carrito/i }))
+    const cart = screen.getByRole('dialog', { name: 'Carrito' })
     expect(within(cart).getByText(/dije Corazón · bola metálica Plata/)).toBeInTheDocument()
+    await user.click(within(cart).getByRole('button', { name: /continuar por whatsapp/i }))
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('wa.me/573214411674'), '_blank', 'noopener,noreferrer'))
+    const message = new URL(window.open.mock.calls[0][0]).searchParams.get('text')
+    expect(message).toContain('dije Corazón')
+    expect(message).toContain('bola Plata')
   })
 
   it('continues to WhatsApp with the cart details without asking for customer information', async () => {
