@@ -89,4 +89,20 @@ describe('commerce helpers', () => {
     expect(PRODUCTS).toHaveLength(11)
     expect(PRODUCTS.every((product) => product.price > 0 && product.images.length > 0)).toBe(true)
   })
+
+  it('charges twice per end pair and names each pair in custom order details', () => {
+    const configuration = {
+      weave: 'Trenzado', thread: 'Rojo', stones: [], charms: [], metals: [],
+      tipPairs: [
+        { pairId: 'tip-1', kind: 'stone', catalogId: 'howlita', name: 'Howlita' },
+        { pairId: 'tip-2', kind: 'charm', catalogId: 'corazon', name: 'Corazón' },
+        { pairId: 'tip-3', kind: 'metal', catalogId: 'plata', name: 'Plata' },
+        { pairId: 'tip-4', kind: 'stone', catalogId: 'unknown', name: 'Desconocida' },
+      ],
+    }
+    const charms = [{ id: 'corazon', price: 10000 }]
+    expect(braceletPrice(configuration, CONFIG, STONES, METALS, charms)).toBe(CONFIG.basePrice + 2 * (STONES.find((item) => item.id === 'howlita').price + 10000 + METALS.find((item) => item.id === 'plata').price))
+    const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 99999, quantity: 1, configuration }], 99999)
+    expect(message).toContain('pares en las puntas: par de Howlita, par de Corazón, par de Plata, par de Desconocida')
+  })
 })

@@ -14,9 +14,11 @@ const categoryFromUrl = () => new URLSearchParams(window.location.search).get('c
 function customAccessorySummary(configuration) {
   const charms = getConfigurationAccessories(configuration, 'charm').map((item) => item.name || item.id).filter(Boolean)
   const metals = getConfigurationAccessories(configuration, 'metal').map((item) => item.name || item.id).filter(Boolean)
+  const tipPairs = (configuration?.tipPairs || []).map((pair) => pair.name || pair.catalogId || pair.id).filter(Boolean)
   return [
     charms.length === 1 ? `dije ${charms[0]}` : charms.length ? `dijes ${charms.join(', ')}` : '',
     metals.length === 1 ? `bola metálica ${metals[0]}` : metals.length ? `bolas metálicas ${metals.join(', ')}` : '',
+    tipPairs.length === 1 ? `par en las puntas: par de ${tipPairs[0]}` : tipPairs.length ? `pares en las puntas: ${tipPairs.map((name) => `par de ${name}`).join(', ')}` : '',
   ].filter(Boolean).join(' · ')
 }
 

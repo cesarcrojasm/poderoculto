@@ -74,6 +74,21 @@ describe('storefront flow', () => {
     expect(within(cart).getByText(/dijes Corazón, Corazón · bolas metálicas Plata, Plata/)).toBeInTheDocument()
   })
 
+  it('shows end pairs in the custom cart and WhatsApp order details', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const stoneButton = await screen.findByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 3; index += 1) await user.click(stoneButton)
+    await user.click(within(screen.getByRole('group', { name: 'dije Corazón' })).getByRole('button', { name: /agregar a los extremos/i }))
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+    const cart = screen.getByRole('dialog', { name: 'Carrito' })
+    expect(within(cart).getByText(/par en las puntas: par de corazón/i)).toBeInTheDocument()
+    await user.click(within(cart).getByRole('button', { name: /continuar por whatsapp/i }))
+    await waitFor(() => expect(window.open).toHaveBeenCalled())
+    const message = new URL(window.open.mock.calls[0][0]).searchParams.get('text')
+    expect(message).toContain('pares en las puntas: par de Corazón')
+  })
+
   it('displays and sends previously saved singular accessory fields', async () => {
     const user = userEvent.setup()
     localStorage.setItem('poder-oculto-cart', JSON.stringify([{

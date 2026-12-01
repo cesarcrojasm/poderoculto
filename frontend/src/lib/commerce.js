@@ -30,7 +30,13 @@ export function braceletPrice(configuration, config, stones, metals, charms = []
     const catalogCharm = charms.find((item) => item.id === (selection.id || selection.charmId))
     return sum + (catalogCharm?.price || 0)
   }, 0)
-  return config.basePrice + stonePrices + metalPrice + charmPrice
+  const tipPairPrice = (configuration.tipPairs || []).reduce((sum, pair) => {
+    const id = pair.catalogId || pair.id || pair.stoneId || pair.charmId || pair.metalId
+    const catalog = pair.kind === 'stone' ? stones : pair.kind === 'charm' ? charms : pair.kind === 'metal' ? metals : []
+    const item = catalog.find((entry) => entry.id === id)
+    return sum + 2 * (item?.price || 0)
+  }, 0)
+  return config.basePrice + stonePrices + metalPrice + charmPrice + tipPairPrice
 }
 
 export function cartTotal(items) {
@@ -45,7 +51,9 @@ export function makeOrderMessage(items, total) {
       const metals = getConfigurationAccessories(item.configuration, 'metal').map((selection) => selection.name || selection.id).filter(Boolean)
       const charmDetail = charms.length > 1 ? `dijes: ${charms.join(', ')}` : charms.length ? `dije ${charms[0]}` : ''
       const metalDetail = metals.length > 1 ? `bolas metálicas: ${metals.join(', ')}` : metals.length ? `bola ${metals[0]}` : ''
-      const options = [item.configuration.weave, `hilo ${item.configuration.thread}`, names && `piedras: ${names}`, charmDetail, metalDetail].filter(Boolean).join(' · ')
+      const tipPairs = (item.configuration.tipPairs || []).map((pair) => pair.name || pair.catalogId || pair.id).filter(Boolean)
+      const tipDetail = tipPairs.length ? `pares en las puntas: ${tipPairs.map((name) => `par de ${name}`).join(', ')}` : ''
+      const options = [item.configuration.weave, `hilo ${item.configuration.thread}`, names && `piedras: ${names}`, charmDetail, metalDetail, tipDetail].filter(Boolean).join(' · ')
       return `${index + 1}. ${item.name} × ${item.quantity} — ${formatPrice(item.price * item.quantity)}\n   ${options}`
     }
     return `${index + 1}. ${item.name} × ${item.quantity} — ${formatPrice(item.price * item.quantity)}`

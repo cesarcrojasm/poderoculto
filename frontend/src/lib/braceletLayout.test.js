@@ -68,4 +68,16 @@ describe('bracelet layout', () => {
     expect(elements.every((element) => element.position >= 0 && element.position <= 1)).toBe(true)
     expect(elements.slice(1).every((element, index) => element.position - elements[index].position >= BRACELET_POSITION_GAP - 1e-10)).toBe(true)
   })
+
+  it('keeps each end cord spaced by pair identity independently from center pieces', () => {
+    const center = repositionBraceletElement([{ key: 'stone-1', position: 0.5 }], 'stone-1', 0.5)
+    let pairs = []
+    for (let index = 0; index < 14; index += 1) {
+      pairs = repositionBraceletElement([...pairs, { key: `pair-${index}`, position: 0.5 }], `pair-${index}`, 0.5)
+    }
+    expect(center).toEqual([{ key: 'stone-1', position: 0.5 }])
+    expect(pairs).toHaveLength(14)
+    expect(pairs.every((pair, index) => index === 0 || pair.position - pairs[index - 1].position >= BRACELET_POSITION_GAP - 1e-10)).toBe(true)
+    expect(pairs.every((pair) => pair.position >= 0 && pair.position <= 1)).toBe(true)
+  })
 })

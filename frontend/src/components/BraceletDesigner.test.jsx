@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BraceletDesigner from './BraceletDesigner'
@@ -11,6 +11,7 @@ vi.mock('../lib/supabase', () => ({ loadDesignerOptions: vi.fn().mockResolvedVal
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 beforeEach(() => { createDesignPng.mockReset(); downloadDesignPng.mockReset(); loadDesignerOptions.mockReset().mockResolvedValue(null) })
+const endChoice = (kind, name) => within(screen.getByRole('group', { name: `${kind} ${name}` })).getByRole('button', { name: /agregar a los extremos/i })
 
 describe('bracelet designer', () => {
   it('adds centered stones, charm, and metal and calculates the configured price', async () => {
@@ -142,9 +143,11 @@ describe('bracelet designer', () => {
     const share = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { canShare: vi.fn().mockReturnValue(true), share })
     render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(endChoice('piedra', 'Howlita'))
     await user.click(screen.getByRole('button', { name: /compartir mi diseño/i }))
+    expect(createDesignPng.mock.calls[0][0].querySelectorAll('.preview-tip-pair')).toHaveLength(2)
     expect(share).toHaveBeenCalledWith(expect.objectContaining({ files: [image], title: 'Mi manilla personalizada' }))
-    expect(await screen.findByRole('status')).toHaveTextContent(/diseño compartido/i)
+    expect(await screen.findByText(/diseño compartido/i)).toHaveAttribute('role', 'status')
   })
 
   it('downloads the design image and opens WhatsApp when image sharing is unavailable', async () => {
@@ -157,7 +160,7 @@ describe('bracelet designer', () => {
     await user.click(screen.getByRole('button', { name: /compartir mi diseño/i }))
     expect(downloadDesignPng).toHaveBeenCalledWith(image)
     expect(open).toHaveBeenCalledWith(expect.stringContaining('wa.me/573214411674'), '_blank', 'noopener,noreferrer')
-    expect(await screen.findByRole('status')).toHaveTextContent(/adjunta la imagen/i)
+    expect(await screen.findByText(/adjunta la imagen/i)).toHaveAttribute('role', 'status')
   })
 
   it('adds repeated charms and metal beads as distinct center instances and preserves their details', async () => {
@@ -258,7 +261,7 @@ describe('bracelet designer', () => {
       await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
       await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
     }
-    expect(screen.getByRole('status')).toHaveTextContent(/máximo de 14 piezas/i)
+    expect(screen.getByText(/máximo de 14 piezas/i)).toHaveAttribute('role', 'status')
     expect(screen.getByText(/centro 14\/14/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Agregar dije Corazón/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /Agregar bola metálica Plata/ })).toBeDisabled()
@@ -268,5 +271,168 @@ describe('bracelet designer', () => {
     const images = [...preview.querySelectorAll('image')]
     expect(images).toHaveLength(14)
     expect(images.every((image) => Number(image.getAttribute('y')) >= 0 && Number(image.getAttribute('y')) + Number(image.getAttribute('height')) <= 270)).toBe(true)
+  })
+
+  it('adds a symmetric end pair without using center capacity and doubles its price', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(<BraceletDesigner onAdd={onAdd} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 3; index += 1) await user.click(stoneButton)
+    const endButton = endChoice('piedra', 'Howlita')
+    endButton.focus()
+    await user.keyboard('{ENTER}')
+
+    expect(screen.getByRole('group', { name: /1 par en las puntas/ })).toBeInTheDocument()
+    const mirroredTips = screen.getAllByRole('button', { name: /howlita, par de extremos/i })
+    expect(mirroredTips).toHaveLength(2)
+    expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cx')) + Number(mirroredTips[1].querySelector('circle').getAttribute('cx'))).toBe(360)
+    expect(mirroredTips[0].querySelector('circle').getAttribute('cy')).toBe(mirroredTips[1].querySelector('circle').getAttribute('cy'))
+    expect(screen.getByText(/centro 3\/14/)).toBeInTheDocument()
+    expect(screen.getByText(/30\.500/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+    expect(onAdd.mock.calls[0][0].tipPairs).toEqual([expect.objectContaining({ pairId: expect.any(String), kind: 'stone', catalogId: 'howlita', name: 'Howlita', position: 0.5 })])
+    expect(onAdd.mock.calls[0][1]).toBe(30500)
+  })
+
+  it('changes, moves, and removes a tip pair through either keyboard representation', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(<BraceletDesigner onAdd={onAdd} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 3; index += 1) await user.click(stoneButton)
+    await user.click(endChoice('piedra', 'Howlita'))
+    await user.click(endChoice('piedra', 'Howlita'))
+    const leftTip = screen.getAllByRole('button', { name: /howlita, par de extremos.*izquierda/i })[0]
+    leftTip.focus()
+    await user.keyboard('{ARROWRIGHT}')
+    expect(screen.getByRole('status')).toHaveTextContent(/Par de extremos en la punta izquierda: posición \d+% desde el nudo/)
+    await user.keyboard('{ENTER}')
+    const movedTips = screen.getAllByRole('button', { name: /howlita, par de extremos/i })
+    expect(movedTips.some((tip) => tip.classList.contains('is-selected'))).toBe(true)
+    expect(Number(movedTips[0].querySelector('circle').getAttribute('cx')) + Number(movedTips[1].querySelector('circle').getAttribute('cx'))).toBe(360)
+    expect(movedTips[0].querySelector('circle').getAttribute('cy')).toBe(movedTips[1].querySelector('circle').getAttribute('cy'))
+    await user.selectOptions(screen.getByLabelText('Artículo del par seleccionado'), 'stone:amatista')
+    await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
+
+    const pairs = onAdd.mock.calls[0][0].tipPairs
+    const pair = pairs.find((item) => item.catalogId === 'amatista')
+    expect(pair).toEqual(expect.objectContaining({ kind: 'stone', catalogId: 'amatista', name: 'Amatista' }))
+    expect(pair.position).toBeGreaterThan(0.5)
+    expect(pairs).toHaveLength(2)
+    const sortedPositions = pairs.map((item) => item.position).sort((a, b) => a - b)
+    expect(sortedPositions[1] - sortedPositions[0]).toBeGreaterThanOrEqual(0.075)
+    expect(screen.getAllByRole('button', { name: /amatista, par de extremos/i })).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: /amatista, par de extremos.*derecha/i }))
+    await user.click(screen.getByRole('button', { name: /quitar par de extremos/i }))
+    expect(screen.getAllByRole('button', { name: /par de extremos.*izquierda/i })).toHaveLength(1)
+  })
+
+  it('moves an end pair by pointer from one side while preserving its mirror', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(endChoice('piedra', 'Howlita'))
+    const svg = screen.getByRole('group', { name: /manilla con/i })
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const leftTip = screen.getByRole('button', { name: /howlita, par de extremos.*izquierda/i })
+    fireEvent(leftTip, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 83 }))
+    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 43, clientY: 125 }))
+    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 43, clientY: 125 }))
+    const mirroredTips = screen.getAllByRole('button', { name: /howlita, par de extremos/i })
+    const leftCircle = mirroredTips[0].querySelector('circle')
+    const rightCircle = mirroredTips[1].querySelector('circle')
+    const leftX = Number(leftCircle.getAttribute('cx'))
+    const rightX = Number(rightCircle.getAttribute('cx'))
+    expect(leftX).toBeLessThan(60)
+    expect(Number(leftCircle.getAttribute('cy'))).toBeLessThan(150)
+    expect(leftX + rightX).toBe(360)
+    expect(leftCircle.getAttribute('cy')).toBe(rightCircle.getAttribute('cy'))
+    expect(mirroredTips[0].querySelector('circle').getAttribute('cy')).toBe(mirroredTips[1].querySelector('circle').getAttribute('cy'))
+  })
+
+  it('keeps end-pair placement available at center capacity and blocks pair 15 accessibly', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    for (let index = 0; index < 10; index += 1) await user.click(stoneButton)
+    for (let index = 0; index < 2; index += 1) {
+      await user.click(endChoice('dije', 'Corazón'))
+      await user.click(endChoice('bola metálica', 'Plata'))
+    }
+    expect(stoneButton).toBeDisabled()
+    expect(endChoice('piedra', 'Howlita')).toBeEnabled()
+    for (let index = 0; index < 14; index += 1) await user.click(endChoice('piedra', 'Howlita'))
+    expect(screen.getByText(/máximo de 14 pares/i)).toHaveAttribute('role', 'status')
+    expect(endChoice('piedra', 'Howlita')).toBeDisabled()
+    expect(screen.getByText(/centro 10\/14/)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /par de extremos/i })).toHaveLength(28)
+    const leftTips = screen.getAllByRole('button', { name: /howlita, par de extremos, punta izquierda/i })
+    for (let index = 1; index < leftTips.length; index += 1) {
+      const previousCircle = leftTips[index - 1].querySelector('circle')
+      const currentCircle = leftTips[index].querySelector('circle')
+      const distance = Math.hypot(Number(previousCircle.getAttribute('cx')) - Number(currentCircle.getAttribute('cx')), Number(previousCircle.getAttribute('cy')) - Number(currentCircle.getAttribute('cy')))
+      const previousImageSize = Number(leftTips[index - 1].querySelector('image').getAttribute('width'))
+      const currentImageSize = Number(leftTips[index].querySelector('image').getAttribute('width'))
+      expect((previousImageSize + currentImageSize) / 2).toBeLessThan(distance)
+    }
+  })
+
+  it('accepts mouse and touch pointer drops on center or an end but ignores invalid releases', () => {
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const dragHandle = document.querySelector('.catalog-drag-handle[title="Arrastra Howlita para elegir destino"]')
+    const leftTarget = document.querySelector('[data-drop-zone="left-end"]')
+    const rightTarget = document.querySelector('[data-drop-zone="right-end"]')
+    const centerTarget = document.querySelector('[data-drop-zone="center"]')
+    const svg = screen.getByRole('group', { name: /manilla con/i })
+    const knot = svg.querySelector('path[d^="M165 93"]')
+    const dispatchPointer = (type, target, pointerType, clientX, clientY) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, {
+        pointerId: { value: 1 }, pointerType: { value: pointerType }, button: { value: 0 },
+        clientX: { value: clientX }, clientY: { value: clientY },
+      })
+      fireEvent(target, event)
+    }
+    const pointerDown = (pointerType = 'mouse') => dispatchPointer('pointerdown', dragHandle, pointerType, 0, 0)
+    const pointerMove = (target, pointerType = 'mouse') => dispatchPointer('pointermove', target, pointerType, 100, 100)
+    const pointerUp = (target, pointerType = 'mouse') => dispatchPointer('pointerup', target, pointerType, 100, 100)
+
+    pointerDown()
+    pointerMove(leftTarget)
+    expect(leftTarget).toHaveAttribute('stroke', '#b28d4f')
+    pointerUp(svg)
+    expect(screen.queryByRole('button', { name: /par de extremos/i })).not.toBeInTheDocument()
+    pointerDown()
+    pointerMove(svg)
+    pointerUp(svg)
+    expect(screen.queryByRole('button', { name: /par de extremos/i })).not.toBeInTheDocument()
+    pointerDown()
+    pointerMove(knot)
+    pointerUp(knot)
+    expect(screen.queryByRole('button', { name: /par de extremos/i })).not.toBeInTheDocument()
+    pointerDown()
+    pointerMove(centerTarget)
+    expect(centerTarget).toHaveAttribute('stroke', '#b28d4f')
+    pointerUp(centerTarget)
+    expect(screen.getAllByRole('button', { name: /piedra 1: howlita/i })).toHaveLength(1)
+    pointerDown('touch')
+    pointerMove(leftTarget, 'touch')
+    expect(leftTarget).toHaveAttribute('stroke', '#b28d4f')
+    pointerUp(leftTarget, 'touch')
+    expect(screen.getAllByRole('button', { name: /howlita, par de extremos/i })).toHaveLength(2)
+
+    const stoneChoice = document.querySelector('.catalog-choice[aria-label="piedra Howlita"] .catalog-center-choice')
+    for (let index = 0; index < 9; index += 1) fireEvent.click(stoneChoice)
+    expect(screen.getAllByRole('button', { name: /piedra \d+: howlita/i })).toHaveLength(10)
+    pointerDown()
+    pointerMove(centerTarget)
+    expect(centerTarget).toHaveAttribute('stroke', 'transparent')
+    pointerUp(centerTarget)
+    expect(screen.getAllByRole('button', { name: /piedra \d+: howlita/i })).toHaveLength(10)
+    pointerDown('touch')
+    pointerMove(rightTarget, 'touch')
+    expect(rightTarget).toHaveAttribute('stroke', '#b28d4f')
+    pointerUp(rightTarget, 'touch')
+    expect(screen.getAllByRole('button', { name: /howlita, par de extremos/i })).toHaveLength(4)
   })
 })
