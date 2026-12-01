@@ -2,13 +2,9 @@ import { useRef, useState } from 'react'
 import { BRACELET_POSITION_GAP } from '../lib/braceletLayout'
 import './bracelet-preview.css'
 
-const TRACK_START = 48
-const TRACK_END = 312
+const TRACK_START = 61
+const TRACK_END = 299
 const clamp = (value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
-const trackPoint = (position) => {
-  const t = clamp(position)
-  return { x: TRACK_START + (TRACK_END - TRACK_START) * t, y: 171 + 37 * (1 - ((2 * t) - 1) ** 2) }
-}
 const cubicPoint = (p0, p1, p2, p3, t) => {
   const inverse = 1 - t
   return {
@@ -16,33 +12,71 @@ const cubicPoint = (p0, p1, p2, p3, t) => {
     y: inverse ** 3 * p0.y + 3 * inverse ** 2 * t * p1.y + 3 * inverse * t ** 2 * p2.y + t ** 3 * p3.y,
   }
 }
+const createTrack = (pointAtParameter) => {
+  const samples = []
+  let totalLength = 0
+  for (let index = 0; index <= 240; index += 1) {
+    const point = pointAtParameter(index / 240)
+    if (index > 0) {
+      const previous = samples[index - 1]
+      totalLength += Math.hypot(point.x - previous.x, point.y - previous.y)
+    }
+    samples.push({ ...point, distance: totalLength })
+  }
+  const pointAtPosition = (position) => {
+    const targetDistance = clamp(position) * totalLength
+    let low = 1
+    let high = samples.length - 1
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2)
+      if (samples[middle].distance < targetDistance) low = middle + 1
+      else high = middle
+    }
+    const before = samples[low - 1]
+    const after = samples[low]
+    const segmentLength = after.distance - before.distance
+    const ratio = segmentLength ? (targetDistance - before.distance) / segmentLength : 0
+    return { x: before.x + (after.x - before.x) * ratio, y: before.y + (after.y - before.y) * ratio }
+  }
+  const positionForPoint = (x, y) => {
+    let nearestPosition = 0
+    let nearestDistance = Infinity
+    for (let index = 1; index < samples.length; index += 1) {
+      const before = samples[index - 1]
+      const after = samples[index]
+      const dx = after.x - before.x
+      const dy = after.y - before.y
+      const segmentLengthSquared = dx * dx + dy * dy
+      const projection = segmentLengthSquared ? clamp(((x - before.x) * dx + (y - before.y) * dy) / segmentLengthSquared) : 0
+      const pointX = before.x + dx * projection
+      const pointY = before.y + dy * projection
+      const distance = (pointX - x) ** 2 + (pointY - y) ** 2
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestPosition = (before.distance + Math.sqrt(segmentLengthSquared) * projection) / totalLength
+      }
+    }
+    return nearestPosition
+  }
+  return { pointAtPosition, positionForPoint }
+}
+const centerTrack = createTrack((position) => position <= 0.5
+  ? cubicPoint({ x: TRACK_START, y: 151 }, { x: 91, y: 187 }, { x: 124, y: 207 }, { x: 180, y: 207 }, position * 2)
+  : cubicPoint({ x: 180, y: 207 }, { x: 236, y: 207 }, { x: 269, y: 187 }, { x: TRACK_END, y: 151 }, (position - 0.5) * 2))
+const tipTrack = createTrack((position) => cubicPoint({ x: 151, y: 44 }, { x: 112, y: 35 }, { x: 73, y: 52 }, { x: 39, y: 94 }, position))
+const trackPoint = centerTrack.pointAtPosition
 const tipTrackPoint = (side, position) => {
-  const t = clamp(position)
-  const point = t <= 0.5
-    ? cubicPoint({ x: 164, y: 99 }, { x: 148, y: 84 }, { x: 127, y: 75 }, { x: 100, y: 83 }, t * 2)
-    : cubicPoint({ x: 100, y: 83 }, { x: 29, y: 103 }, { x: 18, y: 143 }, { x: 48, y: 171 }, (t - 0.5) * 2)
+  const point = tipTrack.pointAtPosition(position)
   return { x: side === 'left' ? point.x : 360 - point.x, y: point.y }
 }
-const tipPositionForPoint = (side, x, y) => {
-  let nearestPosition = 0
-  let nearestDistance = Infinity
-  for (let index = 0; index <= 200; index += 1) {
-    const position = index / 200
-    const point = tipTrackPoint(side, position)
-    const distance = (point.x - x) ** 2 + (point.y - y) ** 2
-    if (distance < nearestDistance) {
-      nearestDistance = distance
-      nearestPosition = position
-    }
-  }
-  return nearestPosition
-}
+const tipPositionForPoint = (side, x, y) => tipTrack.positionForPoint(side === 'left' ? x : 360 - x, y)
 
 export default function BraceletPreview({ stones = [], thread, charm, metal, charms, metals, tipPairs = [], dropTarget = null, onMove, onSelect, svgRef: externalSvgRef }) {
   const internalSvgRef = useRef(null)
   const svgRef = externalSvgRef || internalSvgRef
   const dragRef = useRef(null)
   const dragStartX = useRef(0)
+  const dragStartY = useRef(0)
   const suppressClick = useRef(false)
   const [draggingKey, setDraggingKey] = useState(null)
   const [selectedKey, setSelectedKey] = useState(null)
@@ -63,11 +97,11 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
     if (!rect.width || !rect.height) return
     const x = ((event.clientX - rect.left) / rect.width) * 360
     const y = ((event.clientY - rect.top) / rect.height) * 270
-    if (Math.abs(event.clientX - dragStartX.current) > 2) suppressClick.current = true
+    if (Math.hypot(event.clientX - dragStartX.current, event.clientY - dragStartY.current) > 2) suppressClick.current = true
     const drag = dragRef.current
     const position = drag.track === 'tip'
       ? tipPositionForPoint(drag.side, x, y)
-      : (x - TRACK_START) / (TRACK_END - TRACK_START)
+      : centerTrack.positionForPoint(x, y)
     onMove(drag.key, clamp(position), drag.track)
   }
   const startDrag = (event, element) => {
@@ -77,13 +111,14 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
     const key = element.pairId || element.key
     dragRef.current = { key, track: element.track, side: element.side }
     dragStartX.current = event.clientX
+    dragStartY.current = event.clientY
     suppressClick.current = false
     setDraggingKey(element.key)
     event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId)
   }
   const endDrag = (event) => {
     if (!dragRef.current) return
-    if (Math.abs(event.clientX - dragStartX.current) > 2) moveToPointer(event)
+    if (Math.hypot(event.clientX - dragStartX.current, event.clientY - dragStartY.current) > 2) moveToPointer(event)
     const drag = dragRef.current
     const wasTap = !suppressClick.current
     dragRef.current = null
@@ -112,7 +147,7 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
       const nextPosition = clamp(element.item.position + (event.key === 'ArrowRight' ? step : -step))
       onMove(key, nextPosition, element.track)
       if (element.track === 'tip') {
-        setAnnouncement(`Par de extremos en ${element.side === 'left' ? 'la punta izquierda' : 'la punta derecha'}: posición ${Math.round(nextPosition * 100)}% desde el nudo.`)
+        setAnnouncement(`Par de extremos en ${element.side === 'left' ? 'la punta izquierda' : 'la punta derecha'}: posición ${Math.round(nextPosition * 100)}% entre el nudo central y la punta.`)
       }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
@@ -126,37 +161,30 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
   const endPairCount = tipPairs.length
   return <div className="bracelet-preview" aria-label="Vista previa de tu manilla">
     <svg ref={svgRef} viewBox="0 0 360 270" role="group" aria-label={`Manilla con ${stones.length} ${stones.length === 1 ? 'piedra' : 'piedras'}${charmItems.length ? `, ${charmItems.length} ${charmItems.length === 1 ? 'dije' : 'dijes'}` : ''}${metalItems.length ? `, ${metalItems.length} ${metalItems.length === 1 ? 'bola metálica' : 'bolas metálicas'}` : ''}${endPairCount ? `, ${endPairCount} ${endPairCount === 1 ? 'par' : 'pares'} en las puntas` : ''}`} onPointerMove={moveToPointer} onPointerUp={endDrag} onPointerCancel={cancelDrag}>
-      <defs>
-        <linearGradient id="cord" x1="0" y1="0" x2="1" y2="0"><stop stopColor={thread} /><stop offset=".5" stopColor="#806744" stopOpacity=".45" /><stop offset="1" stopColor={thread} /></linearGradient>
-        <radialGradient id="gem"><stop offset="0" stopColor="#fff" stopOpacity=".8" /><stop offset=".48" stopColor="#fff" stopOpacity=".12" /><stop offset="1" stopColor="#33251e" stopOpacity=".22" /></radialGradient>
-      </defs>
-      <path d="M48 171 C18 143 29 103 100 83 C127 75 148 84 164 99" fill="none" stroke="url(#cord)" strokeWidth="6" strokeLinecap="round" />
-      <path d="M312 171 C342 143 331 103 260 83 C233 75 212 84 196 99" fill="none" stroke="url(#cord)" strokeWidth="6" strokeLinecap="round" />
-      <path d="M164 99 C155 95 148 91 139 89m57 10c9-4 16-8 25-10" fill="none" stroke="url(#cord)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M48 171 C88 200 117 208 180 208 C243 208 272 200 312 171" fill="none" stroke={thread} strokeWidth="30" strokeLinecap="round" />
-      <path d="M48 171 C88 200 117 208 180 208 C243 208 272 200 312 171" fill="none" stroke="#fff" strokeOpacity=".2" strokeWidth="2" strokeDasharray="3 4" strokeLinecap="round" />
-      <path d="M165 93 C169 88 191 88 195 93 L195 103 C191 108 169 108 165 103Z" fill={thread} stroke="#6f5940" strokeWidth="1.5" />
-      <path d="M169 94v8m5-9v10m5-10v10m5-10v10m5-9v8" stroke="#fff" strokeOpacity=".4" strokeWidth="1" />
-      <path data-drop-zone="center" aria-label="Destino del centro" d="M48 171 C88 200 117 208 180 208 C243 208 272 200 312 171" fill="none" stroke={dropTarget === 'center' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'center' ? '.45' : '0.01'} strokeWidth="34" strokeLinecap="round" />
-      <path data-drop-zone="left-end" aria-label="Destino de la punta izquierda" d="M48 171 C18 143 29 103 100 83 C120 77 137 80 149 86" fill="none" stroke={dropTarget === 'left-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'left-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
-      <path data-drop-zone="right-end" aria-label="Destino de la punta derecha" d="M312 171 C342 143 331 103 260 83 C240 77 223 80 211 86" fill="none" stroke={dropTarget === 'right-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'right-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
+      <path d="M165 48 C132 50 94 60 73 84 C57 102 53 126 61 151" fill="none" stroke={thread} strokeWidth="5" strokeLinecap="round" />
+      <path d="M195 48 C228 50 266 60 287 84 C303 102 307 126 299 151" fill="none" stroke={thread} strokeWidth="5" strokeLinecap="round" />
+      <path d="M165 44 C135 35 97 36 73 48 C52 60 36 81 27 105" fill="none" stroke={thread} strokeWidth="4" strokeLinecap="round" />
+      <path d="M195 44 C225 35 263 36 287 48 C308 60 324 81 333 105" fill="none" stroke={thread} strokeWidth="4" strokeLinecap="round" />
+      <path d="M61 151 C91 187 124 207 180 207 C236 207 269 187 299 151" fill="none" stroke={thread} strokeWidth="8" strokeLinecap="round" />
+      <path d="M165 43 C169 38 191 38 195 43 L195 53 C191 58 169 58 165 53Z" fill={thread} stroke={thread} strokeWidth="1.5" />
+      <path data-drop-zone="center" aria-label="Destino del centro" d="M61 151 C91 187 124 207 180 207 C236 207 269 187 299 151" fill="none" stroke={dropTarget === 'center' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'center' ? '.45' : '0.01'} strokeWidth="34" strokeLinecap="round" />
+      <path data-drop-zone="left-end" aria-label="Destino de la punta izquierda" d="M151 44 C112 35 73 52 39 94" fill="none" stroke={dropTarget === 'left-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'left-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
+      <path data-drop-zone="right-end" aria-label="Destino de la punta derecha" d="M209 44 C248 35 287 52 321 94" fill="none" stroke={dropTarget === 'right-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'right-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
       {positionedElements.map((element) => {
         const point = element.track === 'tip' ? tipTrackPoint(element.side, element.item.position) : trackPoint(element.item.position)
         const { x, y } = point
         const siblings = positionedElements.filter((candidate) => candidate.track === element.track && candidate.side === element.side && candidate.item.position === element.item.position)
         const overlapOffset = siblings.length > 1 ? (siblings.indexOf(element) - (siblings.length - 1) / 2) * 6.5 : 0
-        const nearestTipDistance = element.track === 'tip'
-          ? positionedElements.filter((candidate) => candidate.track === 'tip' && candidate.side === element.side && candidate.pairId !== element.pairId)
-            .reduce((nearest, candidate) => {
-              const otherPoint = tipTrackPoint(candidate.side, candidate.item.position)
-              return Math.min(nearest, Math.hypot(otherPoint.x - x, otherPoint.y - y))
-            }, Infinity)
-          : Infinity
+        const nearestElementDistance = positionedElements.filter((candidate) => candidate.track === element.track && candidate.side === element.side && candidate.key !== element.key && candidate.item.position !== element.item.position)
+          .reduce((nearest, candidate) => {
+            const otherPoint = candidate.track === 'tip' ? tipTrackPoint(candidate.side, candidate.item.position) : trackPoint(candidate.item.position)
+            return Math.min(nearest, Math.hypot(otherPoint.x - x, otherPoint.y - y))
+          }, Infinity)
         const baseImageSize = element.kind === 'metal' ? 20 : 30
-        const imageSize = element.track === 'tip' && Number.isFinite(nearestTipDistance)
-          ? Math.min(baseImageSize, nearestTipDistance * 0.8)
+        const imageSize = Number.isFinite(nearestElementDistance)
+          ? Math.min(baseImageSize, nearestElementDistance * 0.8)
           : baseImageSize
-        const targetRadius = element.track === 'tip' ? imageSize / 2 : element.kind === 'metal' ? 17 : 19
+        const targetRadius = Number.isFinite(nearestElementDistance) ? imageSize / 2 : element.kind === 'metal' ? 17 : 19
         const selected = selectedKey === (element.pairId || element.key)
         const itemName = element.item.name || (element.kind === 'stone' ? 'piedra' : element.kind === 'charm' ? 'dije' : 'bola metálica')
         const label = element.track === 'tip'
@@ -175,7 +203,7 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
           <circle cx={x} cy={y + overlapOffset} r={targetRadius} fill="transparent" />
         </g>
         const clipId = `clip-${element.key}`
-        const clipRadius = element.track === 'tip' ? imageSize / 2 : 10
+        const clipRadius = Number.isFinite(nearestElementDistance) ? imageSize / 2 : 10
         return <g key={element.key} {...draggableProps}>
           <defs><clipPath id={clipId}><circle cx={x} cy={y + overlapOffset} r={clipRadius} /></clipPath></defs>
           {element.item.image && <image href={element.item.image} x={x - imageSize / 2} y={y + overlapOffset - imageSize / 2} width={imageSize} height={imageSize} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} />}

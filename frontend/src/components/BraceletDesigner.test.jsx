@@ -14,6 +14,23 @@ beforeEach(() => { createDesignPng.mockReset(); downloadDesignPng.mockReset(); l
 const endChoice = (kind, name) => within(screen.getByRole('group', { name: `${kind} ${name}` })).getByRole('button', { name: /agregar a los extremos/i })
 
 describe('bracelet designer', () => {
+  it('renders one solid-color tail per side without decorative black dots or gradients', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Azul noche' }))
+    const svg = screen.getByRole('group', { name: /manilla con/i })
+    const physicalPaths = [...svg.querySelectorAll('path:not([data-drop-zone])')]
+
+    expect(svg.querySelectorAll('linearGradient, radialGradient')).toHaveLength(0)
+    expect(svg.querySelectorAll('path[d^="M165 44"], path[d^="M195 44"]')).toHaveLength(2)
+    expect(svg.querySelectorAll('path[d^="M165 51"], path[d^="M195 51"]')).toHaveLength(0)
+    expect(svg.querySelectorAll('path[d^="M165 48"], path[d^="M195 48"]')).toHaveLength(2)
+    expect(svg.querySelectorAll('path[d^="M164 54"], path[d^="M196 54"]')).toHaveLength(0)
+    expect(svg.querySelectorAll('g[aria-hidden="true"], circle[fill="#080807"], circle[fill="#171615"]')).toHaveLength(0)
+    expect(physicalPaths.every((path) => path.getAttribute('stroke') === '#263b70')).toBe(true)
+    expect(svg.querySelector('path[d^="M165 43"]')).toHaveAttribute('fill', '#263b70')
+  })
+
   it('adds centered stones, charm, and metal and calculates the configured price', async () => {
     const user = userEvent.setup()
     const onAdd = vi.fn()
@@ -110,8 +127,23 @@ describe('bracelet designer', () => {
     const svg = screen.getByRole('group', { name: /Manilla con 3 piedras/ })
     vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
     fireEvent(screen.getByRole('button', { name: /piedra 3: cuarzo rosa/i }), new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 208 }))
-    for (let clientX = 170; clientX >= 60; clientX -= 10) fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX, clientY: 208 }))
-    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 60, clientY: 208 }))
+    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 90, clientY: 180 }))
+    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 90, clientY: 180 }))
+    const movedStone = screen.getByRole('button', { name: /cuarzo rosa, mover o editar/i }).querySelector('circle')
+    expect(Math.abs(Number(movedStone.getAttribute('cx')) - 90)).toBeLessThan(6)
+    expect(Math.abs(Number(movedStone.getAttribute('cy')) - 180)).toBeLessThan(6)
+    const placedImages = [...svg.querySelectorAll('.preview-element image')].map((image) => ({
+      x: Number(image.getAttribute('x')) + Number(image.getAttribute('width')) / 2,
+      y: Number(image.getAttribute('y')) + Number(image.getAttribute('height')) / 2,
+      size: Number(image.getAttribute('width')),
+    }))
+    for (let first = 0; first < placedImages.length; first += 1) {
+      for (let second = first + 1; second < placedImages.length; second += 1) {
+        const a = placedImages[first]
+        const b = placedImages[second]
+        expect((a.size + b.size) / 2).toBeLessThan(Math.hypot(a.x - b.x, a.y - b.y))
+      }
+    }
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     const design = onAdd.mock.calls[0][0]
     expect(design.stones.map((stone) => stone.instanceId)).toEqual(['stone-3', 'stone-1', 'stone-2'])
@@ -119,6 +151,19 @@ describe('bracelet designer', () => {
     expect(design.stones[1].position - design.stones[0].position).toBeGreaterThanOrEqual(0.075)
     const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 30000, quantity: 1, configuration: design }], 30000)
     expect(message.indexOf('Cuarzo rosa, Howlita, Amatista')).toBeGreaterThan(-1)
+  })
+
+  it('treats vertical pointer movement as a drag rather than a tap', () => {
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    fireEvent.click(stoneButton)
+    const svg = screen.getByRole('group', { name: /manilla con 1 piedra/i })
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const stone = screen.getByRole('button', { name: /howlita, mover o editar/i })
+    fireEvent(stone, new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 207 }))
+    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 180, clientY: 190 }))
+    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 180, clientY: 190 }))
+    expect(screen.queryByText('Editar piedra seleccionada')).not.toBeInTheDocument()
   })
 
   it('moves a focused bracelet piece with the keyboard', async () => {
@@ -271,6 +316,8 @@ describe('bracelet designer', () => {
     const images = [...preview.querySelectorAll('image')]
     expect(images).toHaveLength(14)
     expect(images.every((image) => Number(image.getAttribute('y')) >= 0 && Number(image.getAttribute('y')) + Number(image.getAttribute('height')) <= 270)).toBe(true)
+    expect(images.every((image) => Number(image.getAttribute('width')) > 0 && Number(image.getAttribute('height')) > 0)).toBe(true)
+    expect(preview.querySelectorAll('.preview-element[role="button"]')).toHaveLength(14)
   })
 
   it('adds a symmetric end pair without using center capacity and doubles its price', async () => {
@@ -288,10 +335,12 @@ describe('bracelet designer', () => {
     expect(mirroredTips).toHaveLength(2)
     expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cx')) + Number(mirroredTips[1].querySelector('circle').getAttribute('cx'))).toBe(360)
     expect(mirroredTips[0].querySelector('circle').getAttribute('cy')).toBe(mirroredTips[1].querySelector('circle').getAttribute('cy'))
+    expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cx'))).toBeLessThan(60)
+    expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cy'))).toBeLessThan(120)
     expect(screen.getByText(/centro 3\/14/)).toBeInTheDocument()
     expect(screen.getByText(/30\.500/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
-    expect(onAdd.mock.calls[0][0].tipPairs).toEqual([expect.objectContaining({ pairId: expect.any(String), kind: 'stone', catalogId: 'howlita', name: 'Howlita', position: 0.5 })])
+    expect(onAdd.mock.calls[0][0].tipPairs).toEqual([expect.objectContaining({ pairId: expect.any(String), kind: 'stone', catalogId: 'howlita', name: 'Howlita', position: 0.9 })])
     expect(onAdd.mock.calls[0][1]).toBe(30500)
   })
 
@@ -306,7 +355,7 @@ describe('bracelet designer', () => {
     const leftTip = screen.getAllByRole('button', { name: /howlita, par de extremos.*izquierda/i })[0]
     leftTip.focus()
     await user.keyboard('{ARROWRIGHT}')
-    expect(screen.getByRole('status')).toHaveTextContent(/Par de extremos en la punta izquierda: posición \d+% desde el nudo/)
+    expect(screen.getByRole('status')).toHaveTextContent(/Par de extremos en la punta izquierda: posición \d+% entre el nudo central y la punta/)
     await user.keyboard('{ENTER}')
     const movedTips = screen.getAllByRole('button', { name: /howlita, par de extremos/i })
     expect(movedTips.some((tip) => tip.classList.contains('is-selected'))).toBe(true)
@@ -384,7 +433,7 @@ describe('bracelet designer', () => {
     const rightTarget = document.querySelector('[data-drop-zone="right-end"]')
     const centerTarget = document.querySelector('[data-drop-zone="center"]')
     const svg = screen.getByRole('group', { name: /manilla con/i })
-    const knot = svg.querySelector('path[d^="M165 93"]')
+    const knot = svg.querySelector('path[d^="M165 43"]')
     const dispatchPointer = (type, target, pointerType, clientX, clientY) => {
       const event = new Event(type, { bubbles: true, cancelable: true })
       Object.defineProperties(event, {

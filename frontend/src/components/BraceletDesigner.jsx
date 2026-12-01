@@ -69,7 +69,7 @@ export default function BraceletDesigner({ onAdd }) {
     const pairId = `tip-${nextId.current++}`
     setTipPairs((current) => {
       if (current.length >= 14) return current
-      const positioned = repositionBraceletElement([...current.map((pair) => ({ key: pair.pairId, position: pair.position })), { key: pairId, position: 0.5 }], pairId, 0.5)
+      const positioned = repositionBraceletElement([...current.map((pair) => ({ key: pair.pairId, position: pair.position })), { key: pairId, position: 0.9 }], pairId, 0.9)
       const positions = new Map(positioned.map((pair) => [pair.key, pair.position]))
       return [...current, { pairId, kind, catalogId, position: positions.get(pairId) ?? 0.5 }].map((pair) => ({ ...pair, position: positions.get(pair.pairId) ?? pair.position }))
     })
