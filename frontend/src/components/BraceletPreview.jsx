@@ -63,7 +63,28 @@ const createTrack = (pointAtParameter) => {
 const centerTrack = createTrack((position) => position <= 0.5
   ? cubicPoint({ x: TRACK_START, y: 151 }, { x: 91, y: 187 }, { x: 124, y: 207 }, { x: 180, y: 207 }, position * 2)
   : cubicPoint({ x: 180, y: 207 }, { x: 236, y: 207 }, { x: 269, y: 187 }, { x: TRACK_END, y: 151 }, (position - 0.5) * 2))
-const tipTrack = createTrack((position) => cubicPoint({ x: 151, y: 44 }, { x: 112, y: 35 }, { x: 73, y: 52 }, { x: 39, y: 94 }, position))
+const tipTrackSegments = [
+  [
+    { x: 146.216, y: 39.808 },
+    { x: 120.36, y: 35.84 },
+    { x: 92.2, y: 38.4 },
+    { x: 73, y: 48 },
+  ],
+  [
+    { x: 73, y: 48 },
+    { x: 52, y: 60 },
+    { x: 36, y: 81 },
+    { x: 27, y: 105 },
+  ],
+]
+const svgPathFromSegments = (segments) => `M${segments[0][0].x} ${segments[0][0].y} ${segments.map(([, ...points]) => `C${points.map(({ x, y }) => `${x} ${y}`).join(' ')}`).join(' ')}`
+const TIP_LEFT_TRACK_PATH = svgPathFromSegments(tipTrackSegments)
+const TIP_RIGHT_TRACK_PATH = svgPathFromSegments(tipTrackSegments.map((segment) => segment.map(({ x, y }) => ({ x: 360 - x, y }))))
+const tipTrack = createTrack((position) => {
+  const segmentIndex = position <= 0.5 ? 0 : 1
+  const segmentPosition = position <= 0.5 ? position * 2 : (position - 0.5) * 2
+  return cubicPoint(...tipTrackSegments[segmentIndex], segmentPosition)
+})
 const trackPoint = centerTrack.pointAtPosition
 const tipTrackPoint = (side, position) => {
   const point = tipTrack.pointAtPosition(position)
@@ -168,8 +189,8 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
       <path d="M61 151 C91 187 124 207 180 207 C236 207 269 187 299 151" fill="none" stroke={thread} strokeWidth="8" strokeLinecap="round" />
       <path d="M165 43 C169 38 191 38 195 43 L195 53 C191 58 169 58 165 53Z" fill={thread} stroke={thread} strokeWidth="1.5" />
       <path data-drop-zone="center" aria-label="Destino del centro" d="M61 151 C91 187 124 207 180 207 C236 207 269 187 299 151" fill="none" stroke={dropTarget === 'center' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'center' ? '.45' : '0.01'} strokeWidth="34" strokeLinecap="round" />
-      <path data-drop-zone="left-end" aria-label="Destino de la punta izquierda" d="M151 44 C112 35 73 52 39 94" fill="none" stroke={dropTarget === 'left-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'left-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
-      <path data-drop-zone="right-end" aria-label="Destino de la punta derecha" d="M209 44 C248 35 287 52 321 94" fill="none" stroke={dropTarget === 'right-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'right-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
+      <path data-drop-zone="left-end" aria-label="Destino de la punta izquierda" d={TIP_LEFT_TRACK_PATH} fill="none" stroke={dropTarget === 'left-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'left-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
+      <path data-drop-zone="right-end" aria-label="Destino de la punta derecha" d={TIP_RIGHT_TRACK_PATH} fill="none" stroke={dropTarget === 'right-end' ? '#b28d4f' : 'transparent'} strokeOpacity={dropTarget === 'right-end' ? '.55' : '0.01'} strokeWidth="16" strokeLinecap="round" />
       {positionedElements.map((element) => {
         const point = element.track === 'tip' ? tipTrackPoint(element.side, element.item.position) : trackPoint(element.item.position)
         const { x, y } = point

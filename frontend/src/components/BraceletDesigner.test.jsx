@@ -399,6 +399,30 @@ describe('bracelet designer', () => {
     expect(mirroredTips[0].querySelector('circle').getAttribute('cy')).toBe(mirroredTips[1].querySelector('circle').getAttribute('cy'))
   })
 
+  it('centers mirrored tip items on both segments and endpoints of the visible cord', async () => {
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await userEvent.setup().click(endChoice('piedra', 'Howlita'))
+    const svg = screen.getByRole('group', { name: /manilla con/i })
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const cordPoints = [{ x: 107.112, y: 38.816 }, { x: 73, y: 48 }, { x: 45.5, y: 72 }, { x: 27, y: 105 }]
+
+    for (const expected of cordPoints) {
+      const leftTip = screen.getByRole('button', { name: /howlita, par de extremos.*izquierda/i })
+      const currentPosition = leftTip.querySelector('circle')
+      fireEvent(leftTip, new MouseEvent('pointerdown', { bubbles: true, clientX: Number(currentPosition.getAttribute('cx')), clientY: Number(currentPosition.getAttribute('cy')) }))
+      fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: expected.x, clientY: expected.y }))
+      fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: expected.x, clientY: expected.y }))
+
+      const mirroredTips = screen.getAllByRole('button', { name: /howlita, par de extremos/i })
+      const leftPosition = mirroredTips[0].querySelector('circle')
+      const rightPosition = mirroredTips[1].querySelector('circle')
+      expect(Number(leftPosition.getAttribute('cx'))).toBeCloseTo(expected.x, 0)
+      expect(Number(leftPosition.getAttribute('cy'))).toBeCloseTo(expected.y, 0)
+      expect(Number(rightPosition.getAttribute('cx'))).toBeCloseTo(360 - expected.x, 0)
+      expect(Number(rightPosition.getAttribute('cy'))).toBeCloseTo(expected.y, 0)
+    }
+  })
+
   it('keeps end-pair placement available at center capacity and blocks pair 15 accessibly', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
@@ -423,6 +447,33 @@ describe('bracelet designer', () => {
       const previousImageSize = Number(leftTips[index - 1].querySelector('image').getAttribute('width'))
       const currentImageSize = Number(leftTips[index].querySelector('image').getAttribute('width'))
       expect((previousImageSize + currentImageSize) / 2).toBeLessThan(distance)
+    }
+  })
+
+  it('uses coordinates on the visible tip curve to resolve catalog drops', () => {
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const dragHandle = document.querySelector('.catalog-drag-handle[title="Arrastra Howlita para elegir destino"]')
+    const leftTarget = document.querySelector('[data-drop-zone="left-end"]')
+    const svg = screen.getByRole('group', { name: /manilla con/i })
+    const previousDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    const elementFromPoint = vi.fn((x, y) => x === 73 && y === 48 ? leftTarget : svg)
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: elementFromPoint })
+    const dispatchPointer = (type, target, clientX, clientY) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'mouse' }, button: { value: 0 }, clientX: { value: clientX }, clientY: { value: clientY } })
+      fireEvent(target, event)
+    }
+
+    try {
+      dispatchPointer('pointerdown', dragHandle, 0, 0)
+      dispatchPointer('pointermove', svg, 73, 48)
+      expect(leftTarget).toHaveAttribute('stroke', '#b28d4f')
+      dispatchPointer('pointerup', svg, 73, 48)
+      expect(elementFromPoint).toHaveBeenCalledWith(73, 48)
+      expect(screen.getAllByRole('button', { name: /howlita, par de extremos/i })).toHaveLength(2)
+    } finally {
+      if (previousDescriptor) Object.defineProperty(document, 'elementFromPoint', previousDescriptor)
+      else delete document.elementFromPoint
     }
   })
 
