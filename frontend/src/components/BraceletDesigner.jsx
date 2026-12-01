@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CHARMS as DEFAULT_CHARMS, CONFIG as DEFAULT_CONFIG, METALS as DEFAULT_METALS, STONES as DEFAULT_STONES, THREADS as DEFAULT_THREADS, WEAVES as DEFAULT_WEAVES } from '../data/catalog'
 import { repositionBraceletElement } from '../lib/braceletLayout'
-import { braceletPrice, formatPrice, makeOrderMessage, whatsappUrl } from '../lib/commerce'
+import { braceletInventory, braceletPrice, formatPrice, makeOrderMessage, whatsappUrl } from '../lib/commerce'
 import { loadDesignerOptions } from '../lib/supabase'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
 import BraceletPreview from './BraceletPreview'
@@ -25,13 +25,14 @@ export default function BraceletDesigner({ onAdd }) {
   const catalogDragRef = useRef(null)
   const catalogDragCleanupRef = useRef(null)
   const [selectedElement, setSelectedElement] = useState(null)
+  const [previewResetVersion, setPreviewResetVersion] = useState(0)
   useEffect(() => () => catalogDragCleanupRef.current?.(), [])
   const [shareStatus, setShareStatus] = useState('')
   useEffect(() => {
     if (!selectedElement) return undefined
     const closeOnEscape = (event) => { if (event.key === 'Escape') setSelectedElement(null) }
     const closeOnOutsideClick = (event) => {
-      if (!event.target.closest('.element-editor, .preview-element')) setSelectedElement(null)
+      if (!event.target.closest('.element-editor, .preview-element, .design-inventory__reset')) setSelectedElement(null)
     }
     document.addEventListener('keydown', closeOnEscape)
     document.addEventListener('pointerdown', closeOnOutsideClick)
@@ -64,6 +65,24 @@ export default function BraceletDesigner({ onAdd }) {
   const invalidStoneMinimum = config.minStones > MAX_CENTER_PIECES
   const atTipCapacity = tipPairs.length >= 14
   const total = braceletPrice(fullConfiguration, config, stoneOptions, metals, charms)
+  const inventoryRows = braceletInventory(fullConfiguration, stoneOptions, metals, charms)
+  const hasPieces = centerPieceCount > 0 || tipPairs.length > 0
+  const resetDesign = () => {
+    if (!window.confirm('¿Quitar todas las piezas y restaurar las opciones predeterminadas?')) return
+    catalogDragCleanupRef.current?.()
+    setStones([])
+    setCharmSelections([])
+    setMetalSelections([])
+    setTipPairs([])
+    setSelectedElement(null)
+    setPreviewResetVersion((version) => version + 1)
+    setDraggedCatalogItem(null)
+    setCatalogDropTarget(null)
+    setWeave(weaves[0] || DEFAULT_WEAVES[0])
+    setThread(threads[0] || DEFAULT_THREADS[0])
+    setShareStatus('')
+    nextId.current = 1
+  }
   const addTipPair = (kind, catalogId) => {
     if (atTipCapacity) return
     const pairId = `tip-${nextId.current++}`
@@ -228,8 +247,38 @@ export default function BraceletDesigner({ onAdd }) {
     <div className="section-heading"><span className="eyebrow">HECHA A TU MANERA</span><h2>Diseña tu manilla</h2><p>Elige tus tonos, suma piedras y acomódalas a tu gusto. El precio se actualiza contigo.</p></div>
     <div className="designer-card">
       <div className="designer-visual">
-        <BraceletPreview svgRef={svgRef} stones={fullConfiguration.stones} thread={thread.color} charms={fullConfiguration.charms} metals={fullConfiguration.metals} tipPairs={fullConfiguration.tipPairs} dropTarget={draggedCatalogItem ? catalogDropTarget : null} onMove={moveElement} onSelect={selectElement} />
+        <BraceletPreview key={previewResetVersion} svgRef={svgRef} stones={fullConfiguration.stones} thread={thread.color} charms={fullConfiguration.charms} metals={fullConfiguration.metals} tipPairs={fullConfiguration.tipPairs} dropTarget={draggedCatalogItem ? catalogDropTarget : null} onMove={moveElement} onSelect={selectElement} />
         <div className="price-pill" aria-live="polite" aria-atomic="true"><span>Tu diseño</span><strong>{formatPrice(total)}</strong></div>
+        {hasPieces && <section className="design-inventory" aria-label="Inventario del diseño">
+          <h3>Detalle del precio</h3>
+          <div className="design-inventory__base"><span>Base</span><strong>{formatPrice(config.basePrice)}</strong></div>
+          <div className="design-inventory__options">
+            <p><span>Tejido</span><strong>{weave}</strong><small>Sin costo</small></p>
+            <p><span>Hilo</span><strong>{thread.name}</strong><small>Sin costo</small></p>
+          </div>
+          <ul className="design-inventory__items" aria-label="Piezas agrupadas por ubicación">
+            {inventoryRows.map((row) => {
+              const kindName = row.kind === 'stone' ? 'Piedra' : row.kind === 'charm' ? 'Dije' : row.kind === 'metal' ? 'Bola metálica' : 'Artículo'
+              const locationName = row.location === 'center' ? 'centro' : 'puntas'
+              const pairCount = row.quantity / 2
+              const pairLabel = pairCount === 1 ? 'par' : 'pares'
+              const quantityLabel = row.location === 'tips' ? `${row.quantity} unidades (${pairCount} ${pairLabel})` : `${row.quantity} unidades`
+              const unitPriceLabel = row.unitPrice === null ? 'precio por pieza desconocido' : `por pieza ${formatPrice(row.unitPrice)}`
+              const subtotalLabel = row.subtotal === null ? 'subtotal desconocido' : `subtotal ${formatPrice(row.subtotal)}`
+              return <li className="design-inventory__item" key={`${row.kind}-${row.catalogId}-${row.location}`} aria-label={`${kindName} ${row.name}, ${locationName}, ${quantityLabel}, ${unitPriceLabel}, ${subtotalLabel}`}>
+                <strong>{kindName} · {row.name} <span>{locationName}</span></strong>
+                <dl>
+                  <div><dt>Cantidad</dt><dd>{quantityLabel}</dd></div>
+                  <div><dt>Por pieza</dt><dd>{row.unitPrice === null ? '—' : formatPrice(row.unitPrice)}</dd></div>
+                  <div><dt>Subtotal</dt><dd>{row.subtotal === null ? '—' : formatPrice(row.subtotal)}</dd></div>
+                </dl>
+                {row.unitPrice === null && <small className="design-inventory__unknown">Sin precio de catálogo</small>}
+              </li>
+            })}
+          </ul>
+          <div className="design-inventory__total"><span>Total</span><strong>{formatPrice(total)}</strong></div>
+          <button type="button" className="button button-outline design-inventory__reset" onClick={resetDesign}>Quitar todo</button>
+        </section>}
         {selectedElement && <div className="element-editor" role="group" aria-label={selectedElement.kind === 'tip' ? 'Editar par de extremos seleccionado' : selectedElement.kind === 'stone' ? 'Editar piedra seleccionada' : selectedElement.kind === 'charm' ? 'Editar dije seleccionado' : 'Editar bola metálica seleccionada'}>
           <strong className="element-editor-title">{selectedElement.kind === 'tip' ? 'Editar par de extremos seleccionado' : selectedElement.kind === 'stone' ? 'Editar piedra seleccionada' : selectedElement.kind === 'charm' ? 'Editar dije seleccionado' : 'Editar bola metálica seleccionada'}</strong>
           {selectedElement.kind === 'stone' && <label>Tipo de piedra<select aria-label="Tipo de piedra seleccionada" value={stones.find((stone) => stone.instanceId === selectedElement.key)?.stoneId || ''} onChange={(event) => { changeStone(selectedElement.key, event.target.value); setSelectedElement(null) }}>{stoneOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}</select></label>}

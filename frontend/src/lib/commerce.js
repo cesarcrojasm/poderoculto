@@ -39,6 +39,42 @@ export function braceletPrice(configuration, config, stones, metals, charms = []
   return config.basePrice + stonePrices + metalPrice + charmPrice + tipPairPrice
 }
 
+export function braceletInventory(configuration, stones, metals, charms = []) {
+  const rows = new Map()
+  const addRow = (kind, catalogId, location, selectedName, quantity) => {
+    if (!catalogId) return
+    const catalog = kind === 'stone' ? stones : kind === 'charm' ? charms : kind === 'metal' ? metals : []
+    const item = catalog.find((entry) => entry.id === catalogId)
+    const key = JSON.stringify([kind, catalogId, location])
+    const unitPrice = item?.price ?? null
+    const row = rows.get(key) || {
+      kind,
+      catalogId,
+      location,
+      name: item?.name || selectedName || catalogId,
+      quantity: 0,
+      unitPrice,
+      subtotal: unitPrice === null ? null : 0,
+    }
+    row.quantity += quantity
+    if (row.subtotal !== null) row.subtotal += unitPrice * quantity
+    rows.set(key, row)
+  }
+
+  ;(configuration.stones || []).forEach((selection) => addRow('stone', selection.stoneId, 'center', selection.name, 1))
+  for (const kind of ['charm', 'metal']) {
+    getConfigurationAccessories(configuration, kind).forEach((selection) => {
+      addRow(kind, selection.id || selection[`${kind}Id`], 'center', selection.name, 1)
+    })
+  }
+  ;(configuration.tipPairs || []).forEach((pair) => {
+    const catalogId = pair.catalogId || pair.id || pair.stoneId || pair.charmId || pair.metalId
+    addRow(pair.kind, catalogId, 'tips', pair.name, 2)
+  })
+
+  return [...rows.values()]
+}
+
 export function cartTotal(items) {
   return items.reduce((sum, item) => sum + (item.price * item.quantity), 0)
 }

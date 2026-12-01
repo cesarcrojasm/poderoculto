@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { braceletPrice, cartTotal, formatPrice, makeOrderMessage, readCart, whatsappUrl } from './commerce'
-import { CONFIG, METALS, PRODUCTS, STONES } from '../data/catalog'
+import { braceletInventory, braceletPrice, cartTotal, formatPrice, makeOrderMessage, readCart, whatsappUrl } from './commerce'
+import { CHARMS, CONFIG, METALS, PRODUCTS, STONES } from '../data/catalog'
 
 describe('commerce helpers', () => {
   it('formats COP amounts without decimals', () => {
@@ -104,5 +104,43 @@ describe('commerce helpers', () => {
     expect(braceletPrice(configuration, CONFIG, STONES, METALS, charms)).toBe(CONFIG.basePrice + 2 * (STONES.find((item) => item.id === 'howlita').price + 10000 + METALS.find((item) => item.id === 'plata').price))
     const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 99999, quantity: 1, configuration }], 99999)
     expect(message).toContain('pares en las puntas: par de Howlita, par de Corazón, par de Plata, par de Desconocida')
+  })
+
+  it('groups inventory by item kind, catalog ID, and location with physical pair quantities', () => {
+    const inventory = braceletInventory({
+      stones: [{ stoneId: 'howlita' }, { stoneId: 'howlita' }],
+      charms: [{ id: 'corazon' }],
+      metals: [],
+      tipPairs: [
+        { kind: 'stone', catalogId: 'howlita', name: 'Howlita' },
+        { kind: 'stone', catalogId: 'howlita', name: 'Howlita' },
+        { kind: 'charm', catalogId: 'corazon', name: 'Corazón' },
+        { kind: 'stone', catalogId: 'unknown', name: 'Desconocida' },
+      ],
+    }, STONES, METALS, CHARMS)
+
+    expect(inventory).toEqual(expect.arrayContaining([
+      { kind: 'stone', catalogId: 'howlita', location: 'center', name: 'Howlita', quantity: 2, unitPrice: 2500, subtotal: 5000 },
+      { kind: 'stone', catalogId: 'howlita', location: 'tips', name: 'Howlita', quantity: 4, unitPrice: 2500, subtotal: 10000 },
+      { kind: 'charm', catalogId: 'corazon', location: 'center', name: 'Corazón', quantity: 1, unitPrice: 10000, subtotal: 10000 },
+      { kind: 'charm', catalogId: 'corazon', location: 'tips', name: 'Corazón', quantity: 2, unitPrice: 10000, subtotal: 20000 },
+      { kind: 'stone', catalogId: 'unknown', location: 'tips', name: 'Desconocida', quantity: 2, unitPrice: null, subtotal: null },
+    ]))
+    expect(braceletPrice({ tipPairs: [{ kind: 'stone', catalogId: 'unknown' }] }, CONFIG, STONES, METALS, CHARMS)).toBe(CONFIG.basePrice)
+  })
+
+  it('does not price inventory rows with an unsupported item kind', () => {
+    const [metal] = METALS
+    const inventory = braceletInventory({
+      tipPairs: [{ kind: 'unknown', catalogId: metal.id, name: 'Unknown item' }],
+    }, STONES, METALS, CHARMS)
+
+    expect(inventory).toEqual([
+      { kind: 'unknown', catalogId: metal.id, location: 'tips', name: 'Unknown item', quantity: 2, unitPrice: null, subtotal: null },
+    ])
+  })
+
+  it('returns no inventory rows for an empty design', () => {
+    expect(braceletInventory({ stones: [], charms: [], metals: [], tipPairs: [] }, STONES, METALS, CHARMS)).toEqual([])
   })
 })

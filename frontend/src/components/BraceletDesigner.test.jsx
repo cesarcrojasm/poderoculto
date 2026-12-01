@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BraceletDesigner from './BraceletDesigner'
 import { loadDesignerOptions } from '../lib/supabase'
 import { makeOrderMessage } from '../lib/commerce'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
+import { CHARMS, CONFIG, METALS, THREADS, WEAVES } from '../data/catalog'
 
 vi.mock('../lib/shareDesign', () => ({ createDesignPng: vi.fn(), downloadDesignPng: vi.fn() }))
 vi.mock('../lib/supabase', () => ({ loadDesignerOptions: vi.fn().mockResolvedValue(null) }))
@@ -14,6 +15,105 @@ beforeEach(() => { createDesignPng.mockReset(); downloadDesignPng.mockReset(); l
 const endChoice = (kind, name) => within(screen.getByRole('group', { name: `${kind} ${name}` })).getByRole('button', { name: /agregar a los extremos/i })
 
 describe('bracelet designer', () => {
+  it('hides itemized inventory and reset control for the empty base-price design', () => {
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    expect(screen.getByText(/18\.000/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Inventario del diseño' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Quitar todo' })).not.toBeInTheDocument()
+  })
+
+  it('shows grouped center and tip inventory with base, weave, thread, subtotals, and total', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    await user.click(stoneButton)
+    await user.click(stoneButton)
+    await user.click(endChoice('piedra', 'Howlita'))
+    await user.click(screen.getByRole('button', { name: 'Trenzado' }))
+    await user.click(screen.getByRole('button', { name: 'Azul noche' }))
+
+    const inventory = screen.getByRole('region', { name: 'Inventario del diseño' })
+    expect(within(inventory).getByText('Base')).toBeInTheDocument()
+    expect(within(inventory).getByText('Trenzado')).toBeInTheDocument()
+    expect(within(inventory).queryByText('Macramé clásico')).not.toBeInTheDocument()
+    expect(within(inventory).getByText(/Azul noche/)).toBeInTheDocument()
+    expect(within(inventory).getByRole('listitem', { name: /Howlita, centro, 2 unidades.*2\.500.*5\.000/i })).toBeInTheDocument()
+    expect(within(inventory).getByRole('listitem', { name: /Howlita, puntas, 2 unidades \(1 par\).*2\.500.*5\.000/i })).toBeInTheDocument()
+    expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('28.000')
+  })
+
+  it('shows unknown catalog prices without changing the existing total', async () => {
+    let resolveOptions
+    loadDesignerOptions.mockReturnValue(new Promise((resolve) => { resolveOptions = resolve }))
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(endChoice('piedra', 'Howlita'))
+
+    await act(async () => resolveOptions({ config: CONFIG, stones: [], threads: THREADS, weaves: WEAVES, charms: CHARMS, metals: METALS }))
+
+    const inventory = screen.getByRole('region', { name: 'Inventario del diseño' })
+    const unknownRow = within(inventory).getByRole('listitem', { name: /Piedra howlita, puntas, 2 unidades \(1 par\), precio por pieza desconocido, subtotal desconocido/i })
+    expect(unknownRow).toHaveTextContent('Sin precio de catálogo')
+    expect(unknownRow).toHaveTextContent('—')
+    expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('18.000')
+  })
+
+  it('preserves the complete design when the confirmed reset is canceled', async () => {
+    const user = userEvent.setup()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    await user.click(endChoice('piedra', 'Howlita'))
+    await user.click(screen.getByRole('button', { name: 'Trenzado' }))
+    await user.click(screen.getByRole('button', { name: 'Azul noche' }))
+    await user.click(screen.getByRole('button', { name: /piedra 1: howlita/i }))
+    const positionsBefore = [...document.querySelectorAll('.preview-element')].map((piece) => [piece.getAttribute('aria-label'), piece.querySelector('circle')?.getAttribute('cx'), piece.querySelector('circle')?.getAttribute('cy')])
+
+    await user.click(screen.getByRole('button', { name: 'Quitar todo' }))
+
+    expect(confirm).toHaveBeenCalled()
+    expect(screen.getByRole('region', { name: 'Inventario del diseño' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Editar piedra seleccionada' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /piedra 1: howlita/i })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /howlita, par de extremos/i })).toHaveLength(2)
+    expect([...document.querySelectorAll('.preview-element')].map((piece) => [piece.getAttribute('aria-label'), piece.querySelector('circle')?.getAttribute('cx'), piece.querySelector('circle')?.getAttribute('cy')])).toEqual(positionsBefore)
+    expect(screen.getByRole('button', { name: 'Trenzado' })).toHaveClass('selected')
+    expect(screen.getByRole('button', { name: 'Azul noche' })).toHaveClass('selected')
+    expect(screen.getAllByText(/25\.500/)).toHaveLength(2)
+  })
+
+  it('clears all pieces and editor state and restores default weave, thread, and base price on confirmation', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    await user.click(endChoice('piedra', 'Howlita'))
+    await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    await user.click(screen.getByRole('button', { name: 'Trenzado' }))
+    await user.click(screen.getByRole('button', { name: 'Azul noche' }))
+    await user.click(screen.getByRole('button', { name: /piedra 1: howlita/i }))
+    expect(screen.getByRole('button', { name: /dije 1: corazón, mover o quitar/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /bola metálica 1: plata, mover o quitar/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Quitar todo' }))
+
+    expect(screen.queryByRole('region', { name: 'Inventario del diseño' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Quitar todo' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Editar piedra seleccionada' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /piedra 1: howlita/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /howlita, par de extremos/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /dije 1: corazón, mover o quitar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /bola metálica 1: plata, mover o quitar/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Macramé clásico' })).toHaveClass('selected')
+    expect(screen.getByRole('button', { name: 'Rojo' })).toHaveClass('selected')
+    expect(screen.getByText(/18\.000/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    expect(screen.getByRole('button', { name: /piedra 1: howlita, mover o editar/i })).not.toHaveClass('is-selected')
+    expect(screen.queryByRole('group', { name: 'Editar piedra seleccionada' })).not.toBeInTheDocument()
+  })
+
   it('renders one solid-color tail per side without decorative black dots or gradients', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
@@ -50,7 +150,7 @@ describe('bracelet designer', () => {
     const metalBead = screen.getByRole('button', { name: /bola metálica 1: plata/i })
     expect(metalBead.querySelector('circle[fill="#eee7d8"]')).not.toBeInTheDocument()
     expect(metalBead.querySelector('circle[fill="transparent"]')).toBeInTheDocument()
-    expect(screen.getByText(/39\.500/)).toBeInTheDocument()
+    expect(screen.getAllByText(/39\.500/)).toHaveLength(2)
     expect(screen.queryByText('· incluido')).not.toBeInTheDocument()
     expect(screen.getByText(/Haz tu propia edición limitada: una sola unidad, hecha exactamente como la soñaste\./)).toBeInTheDocument()
     expect(screen.getByText(/flechas izquierda\/derecha.*Enter o espacio.*Suprimir o Retroceso/)).toBeInTheDocument()
@@ -338,7 +438,7 @@ describe('bracelet designer', () => {
     expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cx'))).toBeLessThan(60)
     expect(Number(mirroredTips[0].querySelector('circle').getAttribute('cy'))).toBeLessThan(120)
     expect(screen.getByText(/centro 3\/14/)).toBeInTheDocument()
-    expect(screen.getByText(/30\.500/)).toBeInTheDocument()
+    expect(screen.getAllByText(/30\.500/)).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     expect(onAdd.mock.calls[0][0].tipPairs).toEqual([expect.objectContaining({ pairId: expect.any(String), kind: 'stone', catalogId: 'howlita', name: 'Howlita', position: 0.9 })])
     expect(onAdd.mock.calls[0][1]).toBe(30500)
