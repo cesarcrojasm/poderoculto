@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BraceletDesigner from './BraceletDesigner'
 import { loadDesignerOptions } from '../lib/supabase'
 import { makeOrderMessage } from '../lib/commerce'
+import { BRACELET_POSITION_GAP } from '../lib/braceletLayout'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
 import { CHARMS, CONFIG, METALS, THREADS, WEAVES } from '../data/catalog'
 
@@ -58,20 +59,22 @@ describe('bracelet designer', () => {
     expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('18.000')
   })
 
-  it('removes one center charm at a time from its price-detail row', async () => {
+  it('removes all center charms with the same catalog selection from its price-detail row', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
     const charmButton = screen.getByRole('button', { name: /Agregar dije Corazón/ })
     await user.click(charmButton)
     await user.click(charmButton)
+    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
 
     const inventory = screen.getByRole('region', { name: 'Inventario del diseño' })
     expect(within(inventory).getByRole('listitem', { name: /Dije Corazón, centro, 2 unidades/i })).toBeInTheDocument()
-    await user.click(within(inventory).getByRole('button', { name: 'Quitar un dije Corazón del centro' }))
+    await user.click(within(inventory).getByRole('button', { name: 'Quitar todos los dijes Corazón del centro' }))
 
-    expect(within(inventory).getByRole('listitem', { name: /Dije Corazón, centro, 1 unidades/i })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /dije \d: corazón, mover o quitar/i })).toHaveLength(1)
-    expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('28.000')
+    expect(within(inventory).queryByRole('listitem', { name: /Dije Corazón, centro/i })).not.toBeInTheDocument()
+    expect(within(inventory).getByRole('listitem', { name: /Bola metálica Plata, centro/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /dije \d: corazón, mover o quitar/i })).not.toBeInTheDocument()
+    expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('22.000')
   })
 
   it('removes a charm pair from the tips while preserving a center charm', async () => {
@@ -79,10 +82,11 @@ describe('bracelet designer', () => {
     render(<BraceletDesigner onAdd={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /Agregar dije Corazón/ }))
     await user.click(endChoice('dije', 'Corazón'))
+    await user.click(endChoice('dije', 'Corazón'))
 
     const inventory = screen.getByRole('region', { name: 'Inventario del diseño' })
-    const tipRow = within(inventory).getByRole('listitem', { name: /Dije Corazón, puntas, 2 unidades \(1 par\)/i })
-    await user.click(within(tipRow).getByRole('button', { name: 'Quitar el par de dijes Corazón de las puntas' }))
+    const tipRow = within(inventory).getByRole('listitem', { name: /Dije Corazón, puntas, 4 unidades \(2 pares\)/i })
+    await user.click(within(tipRow).getByRole('button', { name: 'Quitar todos los pares de dijes Corazón de las puntas' }))
 
     expect(within(inventory).queryByRole('listitem', { name: /Dije Corazón, puntas/i })).not.toBeInTheDocument()
     expect(within(inventory).getByRole('listitem', { name: /Dije Corazón, centro, 1 unidades/i })).toBeInTheDocument()
@@ -90,22 +94,29 @@ describe('bracelet designer', () => {
     expect(screen.getAllByRole('button', { name: /dije \d: corazón, mover o quitar/i })).toHaveLength(1)
   })
 
-  it('removes center stones and metal beads from their price-detail rows', async () => {
+  it('removes all matching center stones and metal beads from their price-detail rows', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
-    await user.click(screen.getByRole('button', { name: /howlita/i }))
-    await user.click(screen.getByRole('button', { name: /Agregar bola metálica Plata/ }))
+    const stoneButton = screen.getByRole('button', { name: /howlita/i })
+    await user.click(stoneButton)
+    await user.click(stoneButton)
+    await user.click(screen.getByRole('button', { name: /amatista/i }))
+    const metalButton = screen.getByRole('button', { name: /Agregar bola metálica Plata/ })
+    await user.click(metalButton)
+    await user.click(metalButton)
 
     const inventory = screen.getByRole('region', { name: 'Inventario del diseño' })
-    const stoneRow = within(inventory).getByRole('listitem', { name: /Piedra Howlita, centro/i })
-    await user.click(within(stoneRow).getByRole('button', { name: 'Quitar una piedra Howlita del centro' }))
+    const stoneRow = within(inventory).getByRole('listitem', { name: /Piedra Howlita, centro, 2 unidades/i })
+    await user.click(within(stoneRow).getByRole('button', { name: 'Quitar todas las piedras Howlita del centro' }))
 
     expect(within(inventory).queryByRole('listitem', { name: /Piedra Howlita, centro/i })).not.toBeInTheDocument()
-    const metalRow = within(inventory).getByRole('listitem', { name: /Bola metálica Plata, centro/i })
-    await user.click(within(metalRow).getByRole('button', { name: 'Quitar una bola metálica Plata del centro' }))
+    expect(within(inventory).getByRole('listitem', { name: /Piedra Amatista, centro, 1 unidades/i })).toBeInTheDocument()
+    const metalRow = within(inventory).getByRole('listitem', { name: /Bola metálica Plata, centro, 2 unidades/i })
+    await user.click(within(metalRow).getByRole('button', { name: 'Quitar todas las bolas metálicas Plata del centro' }))
 
-    expect(screen.queryByRole('region', { name: 'Inventario del diseño' })).not.toBeInTheDocument()
-    expect(screen.getByText(/18\.000/)).toBeInTheDocument()
+    expect(within(inventory).queryByRole('listitem', { name: /Bola metálica Plata, centro/i })).not.toBeInTheDocument()
+    expect(within(inventory).getByRole('listitem', { name: /Piedra Amatista, centro, 1 unidades/i })).toBeInTheDocument()
+    expect(within(inventory).getByText('Total').parentElement).toHaveTextContent('22.000')
   })
 
   it('renders one solid-color tail per side without decorative black dots or gradients', async () => {
@@ -258,14 +269,14 @@ describe('bracelet designer', () => {
       for (let second = first + 1; second < placedImages.length; second += 1) {
         const a = placedImages[first]
         const b = placedImages[second]
-        expect((a.size + b.size) / 2).toBeLessThan(Math.hypot(a.x - b.x, a.y - b.y))
+        expect((a.size + b.size) / 2 - 1).toBeLessThan(Math.hypot(a.x - b.x, a.y - b.y))
       }
     }
     await user.click(screen.getByRole('button', { name: /agregar mi diseño al carrito/i }))
     const design = onAdd.mock.calls[0][0]
     expect(design.stones.map((stone) => stone.instanceId)).toEqual(['stone-3', 'stone-1', 'stone-2'])
     expect(design.stones.map((stone) => stone.name)).toEqual(['Cuarzo rosa', 'Howlita', 'Amatista'])
-    expect(design.stones[1].position - design.stones[0].position).toBeGreaterThanOrEqual(0.075)
+    expect(design.stones[1].position - design.stones[0].position).toBeGreaterThanOrEqual(BRACELET_POSITION_GAP)
     const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 30000, quantity: 1, configuration: design }], 30000)
     expect(message.indexOf('Cuarzo rosa, Howlita, Amatista')).toBeGreaterThan(-1)
   })
@@ -508,7 +519,7 @@ describe('bracelet designer', () => {
     expect(pair.position).toBeGreaterThan(0.5)
     expect(pairs).toHaveLength(2)
     const sortedPositions = pairs.map((item) => item.position).sort((a, b) => a - b)
-    expect(sortedPositions[1] - sortedPositions[0]).toBeGreaterThanOrEqual(0.075)
+    expect(sortedPositions[1] - sortedPositions[0]).toBeGreaterThanOrEqual(BRACELET_POSITION_GAP)
     expect(screen.getAllByRole('button', { name: /amatista, par de extremos/i })).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: /amatista, par de extremos.*derecha/i }))
     await user.click(screen.getByRole('button', { name: /quitar par de extremos/i }))

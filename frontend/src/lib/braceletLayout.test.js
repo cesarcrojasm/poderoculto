@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { BRACELET_POSITION_GAP, repositionBraceletElement } from './braceletLayout'
 
 describe('bracelet layout', () => {
+  it('allows neighboring pieces to move closer while keeping a small minimum gap', () => {
+    const result = repositionBraceletElement([
+      { key: 'first', position: 0.4 },
+      { key: 'second', position: 0.7 },
+    ], 'first', 0.699)
+    const gap = result[1].position - result[0].position
+
+    expect(gap).toBeCloseTo(BRACELET_POSITION_GAP)
+    expect(gap).toBeLessThan(0.075)
+  })
+
   it('moves a piece across neighbors and maintains spacing within track bounds', () => {
     const result = repositionBraceletElement([
       { key: 'left', position: 0.5 },

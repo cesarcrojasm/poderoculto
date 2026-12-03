@@ -1,4 +1,4 @@
-export const BRACELET_POSITION_GAP = 0.075
+export const BRACELET_POSITION_GAP = 0.07
 
 export function repositionBraceletElement(elements, movingKey, nextPosition, gap = BRACELET_POSITION_GAP) {
   const minimumGap = Math.max(0, Number.isFinite(gap) ? gap : BRACELET_POSITION_GAP)

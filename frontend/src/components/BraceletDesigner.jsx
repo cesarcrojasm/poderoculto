@@ -203,10 +203,10 @@ export default function BraceletDesigner({ onAdd }) {
   }
   const removeInventoryRow = (row) => {
     if (row.location === 'tips') {
-      const pair = [...tipPairs].reverse().find((item) => item.kind === row.kind && item.catalogId === row.catalogId)
-      if (!pair) return
-      setTipPairs((current) => current.filter((item) => item.pairId !== pair.pairId))
-      setSelectedElement((current) => current?.kind === 'tip' && current.key === pair.pairId ? null : current)
+      const pairIds = new Set(tipPairs.filter((item) => item.kind === row.kind && item.catalogId === row.catalogId).map((item) => item.pairId))
+      if (!pairIds.size) return
+      setTipPairs((current) => current.filter((item) => !pairIds.has(item.pairId)))
+      setSelectedElement((current) => current?.kind === 'tip' && pairIds.has(current.key) ? null : current)
       return
     }
 
@@ -215,10 +215,10 @@ export default function BraceletDesigner({ onAdd }) {
       : row.kind === 'charm'
         ? { selections: charmSelections, setSelections: setCharmSelections, catalogKey: 'id' }
         : { selections: metalSelections, setSelections: setMetalSelections, catalogKey: 'id' }
-    const selection = [...selectionGroup.selections].reverse().find((item) => item[selectionGroup.catalogKey] === row.catalogId)
-    if (!selection) return
-    selectionGroup.setSelections((current) => current.filter((item) => item.instanceId !== selection.instanceId))
-    setSelectedElement((current) => current?.kind === row.kind && current.key === selection.instanceId ? null : current)
+    const instanceIds = new Set(selectionGroup.selections.filter((item) => item[selectionGroup.catalogKey] === row.catalogId).map((item) => item.instanceId))
+    if (!instanceIds.size) return
+    selectionGroup.setSelections((current) => current.filter((item) => !instanceIds.has(item.instanceId)))
+    setSelectedElement((current) => current?.kind === row.kind && instanceIds.has(current.key) ? null : current)
   }
   const shareDesign = async () => {
     setShareStatus('')
@@ -263,11 +263,11 @@ export default function BraceletDesigner({ onAdd }) {
             {inventoryRows.map((row) => {
               const kindName = row.kind === 'stone' ? 'Piedra' : row.kind === 'charm' ? 'Dije' : row.kind === 'metal' ? 'Bola metálica' : 'Artículo'
               const locationName = row.location === 'center' ? 'centro' : 'puntas'
-              const itemName = row.kind === 'stone' ? 'piedra' : row.kind === 'charm' ? 'dije' : 'bola metálica'
               const pluralItemName = row.kind === 'stone' ? 'piedras' : row.kind === 'charm' ? 'dijes' : 'bolas metálicas'
+              const pluralArticle = row.kind === 'charm' ? 'todos los' : 'todas las'
               const removeLabel = row.location === 'tips'
-                ? `Quitar el par de ${pluralItemName} ${row.name} de las puntas`
-                : `Quitar ${row.kind === 'charm' ? 'un' : 'una'} ${itemName} ${row.name} del centro`
+                ? `Quitar todos los pares de ${pluralItemName} ${row.name} de las puntas`
+                : `Quitar ${pluralArticle} ${pluralItemName} ${row.name} del centro`
               const pairCount = row.quantity / 2
               const pairLabel = pairCount === 1 ? 'par' : 'pares'
               const quantityLabel = row.location === 'tips' ? `${row.quantity} unidades (${pairCount} ${pairLabel})` : `${row.quantity} unidades`
