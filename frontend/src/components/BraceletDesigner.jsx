@@ -5,6 +5,7 @@ import { braceletInventory, braceletPrice, formatPrice, makeOrderMessage, whatsa
 import { loadDesignerOptions } from '../lib/supabase'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
 import BraceletPreview from './BraceletPreview'
+import './bracelet-designer.css'
 
 const MAX_CENTER_PIECES = 14
 
@@ -25,14 +26,13 @@ export default function BraceletDesigner({ onAdd }) {
   const catalogDragRef = useRef(null)
   const catalogDragCleanupRef = useRef(null)
   const [selectedElement, setSelectedElement] = useState(null)
-  const [previewResetVersion, setPreviewResetVersion] = useState(0)
   useEffect(() => () => catalogDragCleanupRef.current?.(), [])
   const [shareStatus, setShareStatus] = useState('')
   useEffect(() => {
     if (!selectedElement) return undefined
     const closeOnEscape = (event) => { if (event.key === 'Escape') setSelectedElement(null) }
     const closeOnOutsideClick = (event) => {
-      if (!event.target.closest('.element-editor, .preview-element, .design-inventory__reset')) setSelectedElement(null)
+      if (!event.target.closest('.element-editor, .preview-element')) setSelectedElement(null)
     }
     document.addEventListener('keydown', closeOnEscape)
     document.addEventListener('pointerdown', closeOnOutsideClick)
@@ -67,22 +67,6 @@ export default function BraceletDesigner({ onAdd }) {
   const total = braceletPrice(fullConfiguration, config, stoneOptions, metals, charms)
   const inventoryRows = braceletInventory(fullConfiguration, stoneOptions, metals, charms)
   const hasPieces = centerPieceCount > 0 || tipPairs.length > 0
-  const resetDesign = () => {
-    if (!window.confirm('¿Quitar todas las piezas y restaurar las opciones predeterminadas?')) return
-    catalogDragCleanupRef.current?.()
-    setStones([])
-    setCharmSelections([])
-    setMetalSelections([])
-    setTipPairs([])
-    setSelectedElement(null)
-    setPreviewResetVersion((version) => version + 1)
-    setDraggedCatalogItem(null)
-    setCatalogDropTarget(null)
-    setWeave(weaves[0] || DEFAULT_WEAVES[0])
-    setThread(threads[0] || DEFAULT_THREADS[0])
-    setShareStatus('')
-    nextId.current = 1
-  }
   const addTipPair = (kind, catalogId) => {
     if (atTipCapacity) return
     const pairId = `tip-${nextId.current++}`
@@ -217,6 +201,25 @@ export default function BraceletDesigner({ onAdd }) {
     if (!selectedElement) return
     selectElement(selectedElement.key, selectedElement.kind, true)
   }
+  const removeInventoryRow = (row) => {
+    if (row.location === 'tips') {
+      const pair = [...tipPairs].reverse().find((item) => item.kind === row.kind && item.catalogId === row.catalogId)
+      if (!pair) return
+      setTipPairs((current) => current.filter((item) => item.pairId !== pair.pairId))
+      setSelectedElement((current) => current?.kind === 'tip' && current.key === pair.pairId ? null : current)
+      return
+    }
+
+    const selectionGroup = row.kind === 'stone'
+      ? { selections: stones, setSelections: setStones, catalogKey: 'stoneId' }
+      : row.kind === 'charm'
+        ? { selections: charmSelections, setSelections: setCharmSelections, catalogKey: 'id' }
+        : { selections: metalSelections, setSelections: setMetalSelections, catalogKey: 'id' }
+    const selection = [...selectionGroup.selections].reverse().find((item) => item[selectionGroup.catalogKey] === row.catalogId)
+    if (!selection) return
+    selectionGroup.setSelections((current) => current.filter((item) => item.instanceId !== selection.instanceId))
+    setSelectedElement((current) => current?.kind === row.kind && current.key === selection.instanceId ? null : current)
+  }
   const shareDesign = async () => {
     setShareStatus('')
     try {
@@ -247,7 +250,7 @@ export default function BraceletDesigner({ onAdd }) {
     <div className="section-heading"><span className="eyebrow">HECHA A TU MANERA</span><h2>Diseña tu manilla</h2><p>Elige tus tonos, suma piedras y acomódalas a tu gusto. El precio se actualiza contigo.</p></div>
     <div className="designer-card">
       <div className="designer-visual">
-        <BraceletPreview key={previewResetVersion} svgRef={svgRef} stones={fullConfiguration.stones} thread={thread.color} charms={fullConfiguration.charms} metals={fullConfiguration.metals} tipPairs={fullConfiguration.tipPairs} dropTarget={draggedCatalogItem ? catalogDropTarget : null} onMove={moveElement} onSelect={selectElement} />
+        <BraceletPreview svgRef={svgRef} stones={fullConfiguration.stones} thread={thread.color} charms={fullConfiguration.charms} metals={fullConfiguration.metals} tipPairs={fullConfiguration.tipPairs} dropTarget={draggedCatalogItem ? catalogDropTarget : null} onMove={moveElement} onSelect={selectElement} />
         <div className="price-pill" aria-live="polite" aria-atomic="true"><span>Tu diseño</span><strong>{formatPrice(total)}</strong></div>
         {hasPieces && <section className="design-inventory" aria-label="Inventario del diseño">
           <h3>Detalle del precio</h3>
@@ -260,13 +263,23 @@ export default function BraceletDesigner({ onAdd }) {
             {inventoryRows.map((row) => {
               const kindName = row.kind === 'stone' ? 'Piedra' : row.kind === 'charm' ? 'Dije' : row.kind === 'metal' ? 'Bola metálica' : 'Artículo'
               const locationName = row.location === 'center' ? 'centro' : 'puntas'
+              const itemName = row.kind === 'stone' ? 'piedra' : row.kind === 'charm' ? 'dije' : 'bola metálica'
+              const pluralItemName = row.kind === 'stone' ? 'piedras' : row.kind === 'charm' ? 'dijes' : 'bolas metálicas'
+              const removeLabel = row.location === 'tips'
+                ? `Quitar el par de ${pluralItemName} ${row.name} de las puntas`
+                : `Quitar ${row.kind === 'charm' ? 'un' : 'una'} ${itemName} ${row.name} del centro`
               const pairCount = row.quantity / 2
               const pairLabel = pairCount === 1 ? 'par' : 'pares'
               const quantityLabel = row.location === 'tips' ? `${row.quantity} unidades (${pairCount} ${pairLabel})` : `${row.quantity} unidades`
               const unitPriceLabel = row.unitPrice === null ? 'precio por pieza desconocido' : `por pieza ${formatPrice(row.unitPrice)}`
               const subtotalLabel = row.subtotal === null ? 'subtotal desconocido' : `subtotal ${formatPrice(row.subtotal)}`
               return <li className="design-inventory__item" key={`${row.kind}-${row.catalogId}-${row.location}`} aria-label={`${kindName} ${row.name}, ${locationName}, ${quantityLabel}, ${unitPriceLabel}, ${subtotalLabel}`}>
-                <strong>{kindName} · {row.name} <span>{locationName}</span></strong>
+                <div className="design-inventory__item-header">
+                  <strong>{kindName} · {row.name} <span>{locationName}</span></strong>
+                  <button type="button" className="design-inventory__remove" aria-label={removeLabel} title={removeLabel} onClick={() => removeInventoryRow(row)}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m-11 0 1 14h12l1-14M10 11v5m4-5v5" /></svg>
+                  </button>
+                </div>
                 <dl>
                   <div><dt>Cantidad</dt><dd>{quantityLabel}</dd></div>
                   <div><dt>Por pieza</dt><dd>{row.unitPrice === null ? '—' : formatPrice(row.unitPrice)}</dd></div>
@@ -277,7 +290,6 @@ export default function BraceletDesigner({ onAdd }) {
             })}
           </ul>
           <div className="design-inventory__total"><span>Total</span><strong>{formatPrice(total)}</strong></div>
-          <button type="button" className="button button-outline design-inventory__reset" onClick={resetDesign}>Quitar todo</button>
         </section>}
         {selectedElement && <div className="element-editor" role="group" aria-label={selectedElement.kind === 'tip' ? 'Editar par de extremos seleccionado' : selectedElement.kind === 'stone' ? 'Editar piedra seleccionada' : selectedElement.kind === 'charm' ? 'Editar dije seleccionado' : 'Editar bola metálica seleccionada'}>
           <strong className="element-editor-title">{selectedElement.kind === 'tip' ? 'Editar par de extremos seleccionado' : selectedElement.kind === 'stone' ? 'Editar piedra seleccionada' : selectedElement.kind === 'charm' ? 'Editar dije seleccionado' : 'Editar bola metálica seleccionada'}</strong>

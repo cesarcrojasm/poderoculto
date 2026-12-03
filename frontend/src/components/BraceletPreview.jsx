@@ -112,6 +112,16 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
       key: `${pair.pairId}-${side}`, pairId: pair.pairId, kind: pair.kind, item: pair, side, track: 'tip',
     }))),
   ].sort((a, b) => a.item.position - b.item.position || a.key.localeCompare(b.key))
+  const closestElementDistance = positionedElements.reduce((closest, element) => {
+    const point = element.track === 'tip' ? tipTrackPoint(element.side, element.item.position) : trackPoint(element.item.position)
+    const nearest = positionedElements.filter((candidate) => candidate.track === element.track && candidate.side === element.side && candidate.key !== element.key && candidate.item.position !== element.item.position)
+      .reduce((distance, candidate) => {
+        const otherPoint = candidate.track === 'tip' ? tipTrackPoint(candidate.side, candidate.item.position) : trackPoint(candidate.item.position)
+        return Math.min(distance, Math.hypot(otherPoint.x - point.x, otherPoint.y - point.y))
+      }, Infinity)
+    return Math.min(closest, nearest)
+  }, Infinity)
+  const sharedImageSize = Math.min(30, closestElementDistance * 0.8)
   const moveToPointer = (event) => {
     if (!dragRef.current || !svgRef.current || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return
     const rect = svgRef.current.getBoundingClientRect()
@@ -196,16 +206,8 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
         const { x, y } = point
         const siblings = positionedElements.filter((candidate) => candidate.track === element.track && candidate.side === element.side && candidate.item.position === element.item.position)
         const overlapOffset = siblings.length > 1 ? (siblings.indexOf(element) - (siblings.length - 1) / 2) * 6.5 : 0
-        const nearestElementDistance = positionedElements.filter((candidate) => candidate.track === element.track && candidate.side === element.side && candidate.key !== element.key && candidate.item.position !== element.item.position)
-          .reduce((nearest, candidate) => {
-            const otherPoint = candidate.track === 'tip' ? tipTrackPoint(candidate.side, candidate.item.position) : trackPoint(candidate.item.position)
-            return Math.min(nearest, Math.hypot(otherPoint.x - x, otherPoint.y - y))
-          }, Infinity)
-        const baseImageSize = element.kind === 'metal' ? 20 : 30
-        const imageSize = Number.isFinite(nearestElementDistance)
-          ? Math.min(baseImageSize, nearestElementDistance * 0.8)
-          : baseImageSize
-        const targetRadius = Number.isFinite(nearestElementDistance) ? imageSize / 2 : element.kind === 'metal' ? 17 : 19
+        const imageSize = sharedImageSize
+        const targetRadius = imageSize / 2
         const selected = selectedKey === (element.pairId || element.key)
         const itemName = element.item.name || (element.kind === 'stone' ? 'piedra' : element.kind === 'charm' ? 'dije' : 'bola metálica')
         const label = element.track === 'tip'
@@ -224,7 +226,7 @@ export default function BraceletPreview({ stones = [], thread, charm, metal, cha
           <circle cx={x} cy={y + overlapOffset} r={targetRadius} fill="transparent" />
         </g>
         const clipId = `clip-${element.key}`
-        const clipRadius = Number.isFinite(nearestElementDistance) ? imageSize / 2 : 10
+        const clipRadius = imageSize / 2
         return <g key={element.key} {...draggableProps}>
           <defs><clipPath id={clipId}><circle cx={x} cy={y + overlapOffset} r={clipRadius} /></clipPath></defs>
           {element.item.image && <image href={element.item.image} x={x - imageSize / 2} y={y + overlapOffset - imageSize / 2} width={imageSize} height={imageSize} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} />}
