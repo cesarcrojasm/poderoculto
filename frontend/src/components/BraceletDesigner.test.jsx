@@ -125,7 +125,7 @@ describe('bracelet designer', () => {
     expect(svg.querySelector('path[d^="M165 43"]')).toHaveAttribute('fill', '#263b70')
   })
 
-  it('uses one shared size for stones, charms, and metal beads in the center and tips', async () => {
+  it('uses a fixed shared size for stones, charms, and metal beads in the center and tips', async () => {
     const user = userEvent.setup()
     render(<BraceletDesigner onAdd={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /howlita/i }))
@@ -140,8 +140,7 @@ describe('bracelet designer', () => {
 
     expect(images).toHaveLength(7)
     expect(new Set(sizes).size).toBe(1)
-    expect(sizes[0]).toBeGreaterThan(0)
-    expect(sizes[0]).toBeLessThan(30)
+    expect(sizes[0]).toBe(20)
   })
 
   it('adds centered stones, charm, and metal and calculates the configured price', async () => {
@@ -230,18 +229,23 @@ describe('bracelet designer', () => {
     expect(screen.getByRole('button', { name: /compartir mi diseño/i })).toBeInTheDocument()
   })
 
-  it('moves pieces by pointer and updates their left-to-right order with minimum spacing', async () => {
+  it('keeps piece sizes fixed while moving stones on a bracelet with tip pieces', async () => {
     const user = userEvent.setup()
     const onAdd = vi.fn()
     render(<BraceletDesigner onAdd={onAdd} />)
     await user.click(screen.getByRole('button', { name: /howlita/i }))
     await user.click(screen.getByRole('button', { name: /amatista/i }))
     await user.click(screen.getByRole('button', { name: /cuarzo rosa/i }))
+    await user.click(endChoice('piedra', 'Howlita'))
     const svg = screen.getByRole('group', { name: /Manilla con 3 piedras/ })
     vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const initialImageSizes = [...svg.querySelectorAll('.preview-element image')].map((image) => Number(image.getAttribute('width')))
     fireEvent(screen.getByRole('button', { name: /piedra 3: cuarzo rosa/i }), new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 208 }))
     fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 90, clientY: 180 }))
+    const imageSizesWhileDragging = [...svg.querySelectorAll('.preview-element image')].map((image) => Number(image.getAttribute('width')))
+    expect(imageSizesWhileDragging).toEqual(initialImageSizes)
     fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 90, clientY: 180 }))
+    expect([...svg.querySelectorAll('.preview-element image')].map((image) => Number(image.getAttribute('width')))).toEqual(initialImageSizes)
     const movedStone = screen.getByRole('button', { name: /cuarzo rosa, mover o editar/i }).querySelector('circle')
     expect(Math.abs(Number(movedStone.getAttribute('cx')) - 90)).toBeLessThan(6)
     expect(Math.abs(Number(movedStone.getAttribute('cy')) - 180)).toBeLessThan(6)
@@ -264,6 +268,27 @@ describe('bracelet designer', () => {
     expect(design.stones[1].position - design.stones[0].position).toBeGreaterThanOrEqual(0.075)
     const message = makeOrderMessage([{ type: 'custom', name: 'Manilla personalizada', price: 30000, quantity: 1, configuration: design }], 30000)
     expect(message.indexOf('Cuarzo rosa, Howlita, Amatista')).toBeGreaterThan(-1)
+  })
+
+  it('keeps center and tip piece sizes fixed while dragging a metal bead past another', async () => {
+    const user = userEvent.setup()
+    render(<BraceletDesigner onAdd={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /howlita/i }))
+    const metalPicker = screen.getByRole('button', { name: /Agregar bola metálica Plata/ })
+    await user.click(metalPicker)
+    await user.click(metalPicker)
+    await user.click(endChoice('piedra', 'Howlita'))
+
+    const svg = screen.getByRole('group', { name: /1 piedra, 2 bolas metálicas, 1 par en las puntas/i })
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 360, height: 270, right: 360, bottom: 270, x: 0, y: 0, toJSON: () => ({}) })
+    const getImageSizes = () => [...svg.querySelectorAll('.preview-element image')].map((image) => Number(image.getAttribute('width')))
+    const initialImageSizes = getImageSizes()
+    const secondMetal = screen.getByRole('button', { name: /bola metálica 2: plata, mover o quitar/i })
+    fireEvent(secondMetal, new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 207 }))
+    fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX: 90, clientY: 180 }))
+    expect(getImageSizes()).toEqual(initialImageSizes)
+    fireEvent(svg, new MouseEvent('pointerup', { bubbles: true, clientX: 90, clientY: 180 }))
+    expect(getImageSizes()).toEqual(initialImageSizes)
   })
 
   it('treats vertical pointer movement as a drag rather than a tap', () => {
@@ -553,14 +578,8 @@ describe('bracelet designer', () => {
     expect(screen.getByText(/centro 10\/14/)).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /par de extremos/i })).toHaveLength(28)
     const leftTips = screen.getAllByRole('button', { name: /howlita, par de extremos, punta izquierda/i })
-    for (let index = 1; index < leftTips.length; index += 1) {
-      const previousCircle = leftTips[index - 1].querySelector('circle')
-      const currentCircle = leftTips[index].querySelector('circle')
-      const distance = Math.hypot(Number(previousCircle.getAttribute('cx')) - Number(currentCircle.getAttribute('cx')), Number(previousCircle.getAttribute('cy')) - Number(currentCircle.getAttribute('cy')))
-      const previousImageSize = Number(leftTips[index - 1].querySelector('image').getAttribute('width'))
-      const currentImageSize = Number(leftTips[index].querySelector('image').getAttribute('width'))
-      expect((previousImageSize + currentImageSize) / 2).toBeLessThan(distance)
-    }
+    const leftTipSizes = leftTips.map((tip) => Number(tip.querySelector('image').getAttribute('width')))
+    expect(new Set(leftTipSizes)).toEqual(new Set([20]))
   })
 
   it('uses coordinates on the visible tip curve to resolve catalog drops', () => {
