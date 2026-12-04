@@ -337,6 +337,7 @@ describe('bracelet designer', () => {
     const share = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { canShare: vi.fn().mockReturnValue(true), share })
     render(<BraceletDesigner onAdd={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Compartir mi diseño' })).toBeInTheDocument()
     await user.click(endChoice('piedra', 'Howlita'))
     await user.click(screen.getByRole('button', { name: /compartir mi diseño/i }))
     expect(createDesignPng.mock.calls[0][0].querySelectorAll('.preview-tip-pair')).toHaveLength(2)

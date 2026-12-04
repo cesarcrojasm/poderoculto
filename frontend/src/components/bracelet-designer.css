@@ -40,3 +40,39 @@
   outline: 2px solid var(--wine);
   outline-offset: 2px;
 }
+
+.designer-action-buttons .button.share-design {
+  min-height: 46px;
+  padding: 12px 16px;
+  gap: 10px;
+  border-color: var(--wine);
+  background: var(--wine);
+  color: #fffaf0;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px #872a2b2b;
+  transition: transform .2s, background .2s, border-color .2s, box-shadow .2s;
+}
+
+.designer-action-buttons .button.share-design svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: #dfc38c;
+}
+
+.designer-action-buttons .button.share-design:hover {
+  border-color: #6e2022;
+  background: #6e2022;
+  box-shadow: 0 5px 14px #872a2b40;
+}
+
+.designer-action-buttons .button.share-design:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px #6b4e201c;
+}
+
+.designer-action-buttons .button.share-design:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
