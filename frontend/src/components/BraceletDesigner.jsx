@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CHARMS as DEFAULT_CHARMS, CONFIG as DEFAULT_CONFIG, METALS as DEFAULT_METALS, STONES as DEFAULT_STONES, THREADS as DEFAULT_THREADS, WEAVES as DEFAULT_WEAVES } from '../data/catalog'
 import { repositionBraceletElement } from '../lib/braceletLayout'
-import { braceletInventory, braceletPrice, formatPrice, makeOrderMessage, whatsappUrl } from '../lib/commerce'
+import { braceletInventory, braceletPrice, formatPrice, whatsappUrl } from '../lib/commerce'
 import { loadDesignerOptions } from '../lib/supabase'
 import { createDesignPng, downloadDesignPng } from '../lib/shareDesign'
 import BraceletPreview from './BraceletPreview'
@@ -223,17 +223,22 @@ export default function BraceletDesigner({ onAdd }) {
   const shareDesign = async () => {
     setShareStatus('')
     try {
-      const image = await createDesignPng(svgRef.current)
-      const caption = `Mira el diseño de mi manilla personalizada — Total: ${formatPrice(total)}.`
+      const image = await createDesignPng(svgRef.current, {
+        basePrice: config.basePrice,
+        weave,
+        thread: thread.name,
+        inventoryRows,
+        total,
+      })
+      const caption = 'Hola, quiero esta manilla personalizada. Adjunto la imagen con el diseño y el detalle del precio.'
       if (navigator.canShare?.({ files: [image] }) && navigator.share) {
         await navigator.share({ files: [image], text: caption, title: 'Mi manilla personalizada' })
         setShareStatus('Diseño compartido. Elige WhatsApp y el chat de Poder Oculto.')
         return
       }
       downloadDesignPng(image)
-      const cartItem = { type: 'custom', name: 'Manilla personalizada', price: total, quantity: 1, configuration: fullConfiguration }
-      window.open(whatsappUrl(import.meta.env.VITE_WHATSAPP_NUMBER || '573214411674', makeOrderMessage([cartItem], total)), '_blank', 'noopener,noreferrer')
-      setShareStatus('Descargamos la imagen y abrimos WhatsApp con el detalle. Adjunta la imagen para compartir tu diseño.')
+      window.open(whatsappUrl(import.meta.env.VITE_WHATSAPP_NUMBER || '573214411674', caption), '_blank', 'noopener,noreferrer')
+      setShareStatus('Descargamos la imagen y abrimos WhatsApp. Adjunta la imagen para enviar el diseño y el detalle del precio.')
     } catch (error) {
       if (error.name !== 'AbortError') setShareStatus('No fue posible compartir el diseño. Intenta de nuevo.')
     }

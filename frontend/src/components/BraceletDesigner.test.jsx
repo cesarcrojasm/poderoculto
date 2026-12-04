@@ -340,7 +340,17 @@ describe('bracelet designer', () => {
     await user.click(endChoice('piedra', 'Howlita'))
     await user.click(screen.getByRole('button', { name: /compartir mi diseño/i }))
     expect(createDesignPng.mock.calls[0][0].querySelectorAll('.preview-tip-pair')).toHaveLength(2)
-    expect(share).toHaveBeenCalledWith(expect.objectContaining({ files: [image], title: 'Mi manilla personalizada' }))
+    expect(createDesignPng.mock.calls[0][1]).toEqual(expect.objectContaining({
+      basePrice: CONFIG.basePrice,
+      weave: WEAVES[0],
+      thread: THREADS[0].name,
+      inventoryRows: expect.arrayContaining([expect.objectContaining({ kind: 'stone', location: 'tips', quantity: 2 })]),
+    }))
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({
+      files: [image],
+      title: 'Mi manilla personalizada',
+      text: 'Hola, quiero esta manilla personalizada. Adjunto la imagen con el diseño y el detalle del precio.',
+    }))
     expect(await screen.findByText(/diseño compartido/i)).toHaveAttribute('role', 'status')
   })
 
@@ -354,6 +364,7 @@ describe('bracelet designer', () => {
     await user.click(screen.getByRole('button', { name: /compartir mi diseño/i }))
     expect(downloadDesignPng).toHaveBeenCalledWith(image)
     expect(open).toHaveBeenCalledWith(expect.stringContaining('wa.me/573214411674'), '_blank', 'noopener,noreferrer')
+    expect(decodeURIComponent(open.mock.calls[0][0].split('?text=')[1])).toBe('Hola, quiero esta manilla personalizada. Adjunto la imagen con el diseño y el detalle del precio.')
     expect(await screen.findByText(/adjunta la imagen/i)).toHaveAttribute('role', 'status')
   })
 
