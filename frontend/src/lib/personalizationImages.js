@@ -32,9 +32,11 @@ const normalize = (value) => String(value || '')
   .trim()
 
 export function personalizationImage(kind, id, name, uploadedUrl) {
+  if (uploadedUrl) return uploadedUrl
+
   const images = kind === 'piedras' ? STONE_IMAGES : kind === 'bolas' ? METAL_IMAGES : null
-  if (!images) return uploadedUrl || ''
+  if (!images) return ''
 
   const file = images[normalize(id)] || images[normalize(name)]
-  return file ? `/personalizacion/${kind}/${file}` : uploadedUrl || `/personalizacion/${kind}/${id}.svg`
+  return file ? `/personalizacion/${kind}/${file}` : `/personalizacion/${kind}/${id}.svg`
 }

@@ -15,4 +15,6 @@
 !/specifications/
 !/specifications/**
 !/vercel.json
+!/scripts/
+!/scripts/**
 specifications/
